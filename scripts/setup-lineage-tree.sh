@@ -15,6 +15,11 @@ KSRC="${KSRC:-$TREE/kernel/samsung/mt6765}"
 KOUT="${KOUT:-$WORK/out/kernel-mt6765-a12}"
 BRANCH=lineage-22.2
 
+# repo init creates local manifest commits and requires a Git identity even
+# when the build itself never commits source changes.
+git config --global user.name "${A12_GIT_NAME:-Nascosto}"
+git config --global user.email "${A12_GIT_EMAIL:-nascosto-dev@users.noreply.github.com}"
+
 mkdir -p "$TREE"
 cd "$TREE"
 if [[ ! -d .repo ]]; then
