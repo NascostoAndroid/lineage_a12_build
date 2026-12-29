@@ -11,8 +11,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="${A12_WORK:-$HOME/a12-work}"
 TREE="${LINEAGE_TREE:-$WORK/lineage}"
-KSRC="${KSRC:-$WORK/sources/linux-nascosto}"
-KOUT="${KOUT:-$WORK/out/kernel-linux-nascosto-a12}"
+KSRC="${KSRC:-$TREE/kernel/samsung/mt6765}"
+KOUT="${KOUT:-$WORK/out/kernel-mt6765-a12}"
 BRANCH=lineage-22.2
 
 mkdir -p "$TREE"
@@ -25,6 +25,10 @@ cp "$ROOT"/manifests/local_manifests/*.xml .repo/local_manifests/
 
 if [[ "${1:-}" != "--no-sync" ]]; then
   repo sync -c -j"${SYNC_JOBS:-12}" --no-tags --no-clone-bundle --optimized-fetch --prune
+fi
+
+if [[ ! -f "$KOUT/arch/arm64/boot/Image.gz" ]]; then
+  KOUT="$KOUT" "$ROOT/scripts/build-kernel.sh" "$KSRC" a12_defconfig
 fi
 
 # Patches do projeto sobre repositorios da arvore: patches/lineage/<caminho>/*.patch
@@ -46,14 +50,22 @@ if [[ -d "$ROOT/patches/lineage" ]]; then
 fi
 
 # Device tree do projeto (copia, nao link: o Soong nao segue diretorios linkados)
-mkdir -p "$TREE/device/samsung" "$TREE/kernel/samsung"
-rsync -a --delete "$ROOT/device/samsung/a12/" "$TREE/device/samsung/a12/"
+if [[ -d "$ROOT/device/samsung/a12" ]]; then
+  mkdir -p "$TREE/device/samsung"
+  rsync -a --delete "$ROOT/device/samsung/a12/" "$TREE/device/samsung/a12/"
+fi
+[[ -f "$TREE/device/samsung/a12/BoardConfig.mk" ]] || {
+  echo "Device tree ausente: sincronize android_device_samsung_a12" >&2
+  exit 1
+}
 
 "$ROOT/scripts/prepare-aperture-depth.sh"
 
 # Kernel novo do projeto (o kernel antigo em sources/samsung-a12 permanece intocado)
-[[ -d "$KSRC/.git" ]] || { echo "Kernel novo nao encontrado em $KSRC" >&2; exit 1; }
-rsync -a --delete --exclude .git "$KSRC/" "$TREE/kernel/samsung/mt6765/"
+[[ -f "$KSRC/Makefile" ]] || { echo "Kernel nao encontrado em $KSRC" >&2; exit 1; }
+if [[ "$KSRC" != "$TREE/kernel/samsung/mt6765" ]]; then
+  rsync -a --delete --exclude .git "$KSRC/" "$TREE/kernel/samsung/mt6765/"
+fi
 
 # Pre-compilados
 P="$TREE/device/samsung/a12-prebuilt"
@@ -100,6 +112,10 @@ if compgen -G "$WORK/apks/org.mozilla.fennec_fdroid_*.apk" > /dev/null && compge
   a12_fennec_libdir="$P/apps/fennec-native/$a12_fennec_sha"
   mkdir -p "$a12_fennec_libdir"
   unzip -n -j "$P/apps/FennecFDroid.apk" 'lib/arm64-v8a/*.so' -d "$a12_fennec_libdir" >/dev/null
-  cmp -s "$ROOT/device/samsung/a12/prebuilt-apps.bp" "$P/apps/Android.bp" || cp "$ROOT/device/samsung/a12/prebuilt-apps.bp" "$P/apps/Android.bp"
+  if [[ -f "$ROOT/device/samsung/a12/prebuilt-apps.bp" ]]; then
+    cmp -s "$ROOT/device/samsung/a12/prebuilt-apps.bp" "$P/apps/Android.bp" || cp "$ROOT/device/samsung/a12/prebuilt-apps.bp" "$P/apps/Android.bp"
+  elif [[ -f "$TREE/device/samsung/a12/prebuilt-apps.bp" ]]; then
+    cmp -s "$TREE/device/samsung/a12/prebuilt-apps.bp" "$P/apps/Android.bp" || cp "$TREE/device/samsung/a12/prebuilt-apps.bp" "$P/apps/Android.bp"
+  fi
 fi
 echo "Arvore pronta em $TREE"

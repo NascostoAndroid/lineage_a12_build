@@ -7,7 +7,7 @@
 set -euo pipefail
 
 WORK="${A12_WORK:-$HOME/a12-work}"
-KDIR="${1:-$WORK/sources/samsung-a12/kernel-oss-A125M}"
+KDIR="${1:-$WORK/lineage/kernel/samsung/mt6765}"
 KOUT="${2:-$WORK/out/kernel-$(basename "$KDIR")-a12}"
 OUT="${OUT:-$KOUT/dtbo}"
 CLANG_DIR="${CLANG_DIR:-$WORK/toolchains/clang-r383902}"

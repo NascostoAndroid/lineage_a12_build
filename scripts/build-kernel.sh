@@ -5,14 +5,14 @@
 # Uso:
 #   scripts/build-kernel.sh [diretorio_do_kernel] [defconfig]
 # Padroes:
-#   diretorio_do_kernel = $A12_WORK/sources/linux-nascosto
+#   diretorio_do_kernel = $A12_WORK/lineage/kernel/samsung/mt6765
 #   defconfig           = a12_defconfig
 # Variaveis opcionais: A12_WORK, CLANG_DIR, OUT, JOBS
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="${A12_WORK:-$HOME/a12-work}"
-KDIR="${1:-$WORK/sources/linux-nascosto}"
+KDIR="${1:-$WORK/lineage/kernel/samsung/mt6765}"
 DEFCONFIG="${2:-a12_defconfig}"
 OUT="${OUT:-$WORK/out/kernel-$(basename "$KDIR")-${DEFCONFIG%_defconfig}}"
 JOBS="${JOBS:-$(nproc)}"

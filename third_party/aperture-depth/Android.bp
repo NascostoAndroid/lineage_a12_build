@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: Apache-2.0
+package { default_applicable_licenses: ["Android-Apache-2.0"], }
+java_import {
+    name: "ApertureOpenCVClasses",
+    jars: ["prebuilt/classes.jar"],
+    sdk_version: "35",
+}
+android_library {
+    name: "ApertureOpenCV",
+    manifest: "prebuilt/AndroidManifest.xml",
+    resource_dirs: ["prebuilt/res"],
+    static_libs: ["ApertureOpenCVClasses"],
+    sdk_version: "35",
+}
+android_library {
+    name: "ApertureDepthPortrait",
+    asset_dirs: ["assets"],
+    manifest: "AndroidManifest.xml",
+    srcs: ["java/**/*.java"],
+    static_libs: ["ApertureOpenCV"],
+    sdk_version: "35",
+}
+cc_prebuilt_library_shared {
+    name: "libaperture_opencv_java4",
+    stem: "libopencv_java4",
+    srcs: ["prebuilt/libopencv_java4.so"],
+    compile_multilib: "64",
+    sdk_version: "35",
+    stl: "none",
+    shared_libs: ["libaperture_c++_shared", "libdl", "libm", "liblog", "libjnigraphics", "libz", "libmediandk", "libc"],
+    strip: { none: true },
+}
+cc_prebuilt_library_shared {
+    name: "libaperture_c++_shared",
+    stem: "libc++_shared",
+    srcs: ["prebuilt/libc++_shared.so"],
+    compile_multilib: "64",
+    sdk_version: "35",
+    stl: "none",
+    strip: { none: true },
+}

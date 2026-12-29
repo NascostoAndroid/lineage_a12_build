@@ -26,6 +26,9 @@ scripts/setup-lineage-tree.sh
 scripts/build-lineage.sh
 ```
 
+The setup script synchronizes the manifest, builds the shallow-cloned kernel from
+`kernel/samsung/mt6765`, and stages the signed DTBO before the Android build.
+
 The scripts download or verify pinned tools and sources. The signed A125M DTBO is
 provided by the private vendor repository. If it is unavailable, the build can use
 an explicitly supplied stock firmware path through `A12_STOCK_DTBO`.

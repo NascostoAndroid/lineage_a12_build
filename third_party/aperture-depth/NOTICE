@@ -1,0 +1,3 @@
+Retrato e redução de ruído
+
+Implementação própria sob a licença Apache-2.0, com OpenCV 4.14.0 e seus componentes de código aberto. A seguir estão as licenças e os avisos de direitos autorais. ITT é utilizado sob a opção BSD-3-Clause. O runtime libc++ utiliza Apache-2.0 com a exceção LLVM.
