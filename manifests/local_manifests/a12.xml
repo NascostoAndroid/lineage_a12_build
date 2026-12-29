@@ -10,11 +10,11 @@
   <remote name="a12-github" fetch="https://github.com/" />
 
   <project name="android_device_samsung_a12" path="device/samsung/a12"
-           remote="nascosto" revision="main" />
+           remote="nascosto" revision="main" clone-depth="1" />
   <project name="android_kernel_samsung_mt6765" path="kernel/samsung/mt6765"
-           remote="nascosto" revision="lineage-22.2" />
+           remote="nascosto" revision="lineage-22.2" clone-depth="1" />
   <project name="android_vendor_samsung_a12" path="vendor/samsung/a12"
-           remote="nascosto" revision="main" />
+           remote="nascosto" revision="main" clone-depth="1" />
 
   <project name="nhansp/android_device_samsung_mt6765-common" path="device/samsung/mt6765-common"
            remote="a12-github" revision="bfe48a4988ca03db9298854139ce71eed48f33d5" upstream="lineage-22.2" clone-depth="1" />
