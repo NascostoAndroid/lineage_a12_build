@@ -1,0 +1,5787 @@
+From 477d13941077e852f4224ea28c51c150d0b7f889 Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sat, 19 Dec 2026 18:57:03 -0300
+Subject: [PATCH 10/40] a12: Use the SM-A125M flashlight and power_supply core
+
+The flashlight device table is board specific, and the Samsung battery
+stack needs the A12 power_supply property list and sysfs names.
+---
+ drivers/misc/mediatek/flashlight/Kconfig      |  39 +-
+ drivers/misc/mediatek/flashlight/Makefile     |  21 +-
+ .../mediatek/flashlight/flashlight-core.c     | 191 +---
+ .../mediatek/flashlight/flashlight-device.c   | 197 ++--
+ .../misc/mediatek/flashlight/flashlight-dt.h  |   2 +
+ drivers/misc/mediatek/flashlight/flashlight.h |   8 +-
+ .../mediatek/flashlight/flashlights-aw36518.c | 842 ----------------
+ .../mediatek/flashlight/flashlights-mt6360.c  |  45 +-
+ .../mediatek/flashlight/flashlights-mt6370.c  |  32 -
+ .../flashlight/flashlights-o21-sgm3785-gpio.c | 816 ---------------
+ .../flashlight/flashlights-sgm3785-gpio-hq.c  | 801 ---------------
+ .../flashlight/flashlights-sgm3785-gpio.c     | 936 ------------------
+ .../mediatek/flashlight/flashlights-sm5714.c  | 489 +++++++++
+ .../flashlight/richtek/rt-flashlight.c        |  10 -
+ drivers/power/supply/power_supply_sysfs.c     | 408 +-------
+ include/linux/power_supply.h                  | 392 +-------
+ 16 files changed, 708 insertions(+), 4521 deletions(-)
+ delete mode 100644 drivers/misc/mediatek/flashlight/flashlights-aw36518.c
+ delete mode 100644 drivers/misc/mediatek/flashlight/flashlights-o21-sgm3785-gpio.c
+ delete mode 100644 drivers/misc/mediatek/flashlight/flashlights-sgm3785-gpio-hq.c
+ delete mode 100644 drivers/misc/mediatek/flashlight/flashlights-sgm3785-gpio.c
+ create mode 100644 drivers/misc/mediatek/flashlight/flashlights-sm5714.c
+
+diff --git a/drivers/misc/mediatek/flashlight/Kconfig b/drivers/misc/mediatek/flashlight/Kconfig
+index 76bd2907b..10cf44c9f 100644
+--- a/drivers/misc/mediatek/flashlight/Kconfig
++++ b/drivers/misc/mediatek/flashlight/Kconfig
+@@ -193,44 +193,15 @@ config MTK_FLASHLIGHT_DLPT
+ 	  Dynamic low power throttling is a mechanism to monitor
+ 	  the current of battary dynamicly. It will start by request
+ 	  and notice user by kernel notifier.
+-#hs03s code add for flashlights_aw36518 by chengzhi at 2021.06.13 begin
+-config MTK_FLASHLIGHT_AW36518
+-	tristate "Mediatek flashlight with driver IC (AW36518)"
+-	depends on MTK_FLASHLIGHT && RT_FLASHLIGHT
+-	default n
+-	help
+-	  This is for the flashlight driver IC (AW36518).
+-
+-	  Say Y here if you want a flashlight driver IC AW36518.
+-	  Select this only if your board has this IC.
+-
+-	  Say M here if you want to compile this driver as a module.
+-#hs03s code add for flashlights_aw36518 by chengzhi at 2021.06.13 end
+-
+-# hs03s code for CAM-AL5625-01-324 by lisizhou at 2021/05/31 start
+-config MTK_FLASHLIGHT_SGM3785_GPIO
+-	tristate "Mediatek flashlight with driver IC (SGM3785)"
+-	depends on MTK_FLASHLIGHT && RT_FLASHLIGHT
+-	default n
+-	help
+-	  This is for the flashlight driver IC (SGM3785).
+-
+-	  Say Y here if you want a flashlight driver IC SGM3785.
+-	  Select this only if your board has this IC.
+-
+-	  Say M here if you want to compile this driver as a module.
+-# hs03s code for CAM-AL5625-01-324 by lisizhou at 2021/05/31 end
+ 
+-#hs04 code for DEVAL6398A-46 by renxinglin at  2022/10/18 start
+-config MTK_FLASHLIGHT_O21_SGM3785_GPIO
+-	tristate "Mediatek flashlight with driver IC (O21_SGM3785)"
+-	depends on MTK_FLASHLIGHT && RT_FLASHLIGHT
++config MTK_SM5714_FLASHLIGHT
++	tristate "Samsung flashlight sm5714 driver"
++	depends on MTK_FLASHLIGHT && LEDS_SM5714
+ 	default n
+ 	help
+-	  This is for the flashlight driver IC (O21_SGM3785).
++	  This is for the flashlight driver IC (SAMSUNG SM5714).
+ 
+-	  Say Y here if you want a flashlight driver IC O21_SGM3785.
++	  Say Y here if you want a flashlight driver IC SM5714.
+ 	  Select this only if your board has this IC.
+ 
+ 	  Say M here if you want to compile this driver as a module.
+-#hs04 code for DEVAL6398A-46 by renxinglin at  2022/10/18 end
+\ No newline at end of file
+diff --git a/drivers/misc/mediatek/flashlight/Makefile b/drivers/misc/mediatek/flashlight/Makefile
+index d9ecf8932..bd1dc1f58 100644
+--- a/drivers/misc/mediatek/flashlight/Makefile
++++ b/drivers/misc/mediatek/flashlight/Makefile
+@@ -17,28 +17,9 @@ obj-$(CONFIG_MTK_FLASHLIGHT_MT6370)      += flashlights-mt6370.o
+ obj-$(CONFIG_MTK_FLASHLIGHT_MT6360)      += flashlights-mt6360.o
+ obj-$(CONFIG_MTK_FLASHLIGHT_AW3644)      += flashlights-aw3644.o
+ obj-$(CONFIG_MTK_FLASHLIGHT_SYWT78)      += flashlights-sywt78.o
++obj-$(CONFIG_MTK_SM5714_FLASHLIGHT)      += flashlights-sm5714.o
+ obj-$(CONFIG_MTK_FLASHLIGHT_DUMMY)       += flashlights-dummy.o
+ obj-$(CONFIG_MTK_FLASHLIGHT_DUMMY_GPIO)  += flashlights-dummy-gpio.o
+-#hs03s code add for flashlights_aw36518 by chengzhi at 2021.06.13 begin
+-#can't change this order,iic device must be first,otherwise can't compatible device
+-obj-$(CONFIG_MTK_FLASHLIGHT_AW36518)  += flashlights-aw36518.o
+-#hs03s code add for flashlights_aw36518 by chengzhi at 2021.06.13 end
+-
+-#hs04 code for DEVAL6398A-46 by renxinglin at  2022/10/18 start
+-ifeq ($(CONFIG_HQ_PROJECT_HS04),y)
+-obj-$(CONFIG_MTK_FLASHLIGHT_O21_SGM3785_GPIO)  += flashlights-o21-sgm3785-gpio.o
+-endif
+-#hs04 code for DEVAL6398A-46 by renxinglin at  2022/10/18 end
+-
+-# hs14 code for SR-AL5628-01-161 by lisizhou at 2022-9-26 start
+-ifeq ($(CONFIG_HQ_PROJECT_O22), y)
+-obj-$(CONFIG_MTK_FLASHLIGHT_SGM3785_GPIO)  += flashlights-sgm3785-gpio-hq.o
+-else ifeq ($(CONFIG_HQ_PROJECT_O8), y)
+-obj-$(CONFIG_MTK_FLASHLIGHT_SGM3785_GPIO)  += flashlights-sgm3785-gpio-hq.o
+-else
+-obj-$(CONFIG_MTK_FLASHLIGHT_SGM3785_GPIO)  += flashlights-sgm3785-gpio.o
+-endif
+-# hs14 code for SR-AL5628-01-161 by lisizhou at 2022-9-26 end
+ 
+ ccflags-$(CONFIG_MTK_FLASHLIGHT_DEBUG)     := -DDEBUG
+ ccflags-$(CONFIG_MTK_FLASHLIGHT_SYWT78)    += -DCONFIG_MTK_FLASHLIGHT_SYWT78
+diff --git a/drivers/misc/mediatek/flashlight/flashlight-core.c b/drivers/misc/mediatek/flashlight/flashlight-core.c
+index 64b24e4dd..95841d782 100644
+--- a/drivers/misc/mediatek/flashlight/flashlight-core.c
++++ b/drivers/misc/mediatek/flashlight/flashlight-core.c
+@@ -26,18 +26,11 @@
+ 
+ #include "flashlight-core.h"
+ 
+-#if (defined(CONFIG_MACH_MT6877) \
+-|| defined(CONFIG_MACH_MT6833) \
+-|| defined(CONFIG_MACH_MT6781) \
+-|| defined(CONFIG_MACH_MT6739))
+-#include "mach/upmu_sw.h" /* PT */
+-#else
+ #ifdef CONFIG_MTK_FLASHLIGHT_PT
+ #include "mtk_battery_oc_throttling.h"
+ #include "mtk_low_battery_throttling.h"
+ #include "mtk_battery_percentage_throttling.h"
+ #endif
+-#endif
+ 
+ #ifdef CONFIG_MTK_FLASHLIGHT_DLPT
+ #include "mtk_pbm.h" /* DLPT */
+@@ -68,6 +61,10 @@ static int pt_strict; /* always be zero in C standard */
+ static int pt_is_low(int pt_low_vol, int pt_low_bat, int pt_over_cur);
+ #endif
+ 
++#ifdef CONFIG_MTK_SM5714_FLASHLIGHT
++extern bool sm5714_is_fd_in_use(void);
++#endif
++
+ /******************************************************************************
+  * Weak functions
+  *****************************************************************************/
+@@ -78,10 +75,6 @@ void __attribute__ ((weak)) kicker_pbm_by_flash(bool status)
+ }
+ #endif
+ 
+-/* HS03s code for DEVAL5625-1829 by chenjun at 2021/07/01 start */
+-static void hs03s_create_torch_node(void);
+-/* HS03s code for DEVAL5625-1829 by chenjun at 2021/07/01 end */
+-
+ /******************************************************************************
+  * Flashlight operations
+  *****************************************************************************/
+@@ -864,75 +857,6 @@ static long _flashlight_ioctl(
+ 	return ret;
+ }
+ 
+-
+-/* HS03s code for DEVAL5625-1829 by chenjun at 2021/07/01 start */
+-/******************************************************************************
+- * File operations
+- *****************************************************************************/
+-static long k_hs03s_flashlight_ioctl(
+-		struct file *file, unsigned int cmd, unsigned long arg)
+-{
+-	struct flashlight_user_arg fl_arg;
+-	struct flashlight_dev_arg fl_dev_arg;
+-	struct flashlight_dev *fdev;
+-	int type, ct, part;
+-	int ret = 0;
+-
+-	memset(&fl_arg, 0, sizeof(struct flashlight_user_arg));
+-	if (NULL == memcpy(&fl_arg, (struct flashlight_user_arg*)arg, sizeof(struct flashlight_user_arg))) {
+-		pr_info("Failed copy arguments from hs03s node\n");
+-		return -EFAULT;
+-	}
+-
+-	/* find flashlight device */
+-	mutex_lock(&fl_mutex);
+-	fdev = flashlight_find_dev_by_index(
+-			flashlight_get_type_index(fl_arg.type_id),
+-			flashlight_get_ct_index(fl_arg.ct_id));
+-	mutex_unlock(&fl_mutex);
+-	if (!fdev) {
+-		pr_info_ratelimited("Find no flashlight device\n");
+-		return -EINVAL;
+-	}
+-
+-	/* setup flash dev arguments */
+-	fl_dev_arg.arg = fl_arg.arg;
+-	fl_dev_arg.channel = fdev->dev_id.channel;
+-	type = fdev->dev_id.type;
+-	ct = fdev->dev_id.ct;
+-	part = fdev->dev_id.part;
+-
+-	if (flashlight_verify_index(type, ct, part)) {
+-		pr_info("Failed with error index\n");
+-		return -EINVAL;
+-	}
+-
+-	switch (cmd) {
+-		case FLASH_IOC_SET_DUTY:
+-			pr_info("[hs03s i]FLASH_IOC_SET_DUTY(%d,%d,%d): %d\n",
+-					type, ct, part, fl_arg.arg);
+-			mutex_lock(&fl_mutex);
+-			ret = fl_set_level(fdev, fl_arg.arg);
+-			mutex_unlock(&fl_mutex);
+-			break;
+-
+-		case FLASH_IOC_SET_ONOFF:
+-			pr_info("[hs03s i]FLASH_IOC_SET_ONOFF(%d,%d,%d): %d\n",
+-					type, ct, part, fl_arg.arg);
+-			mutex_lock(&fl_mutex);
+-			ret = fl_enable(fdev, fl_arg.arg);
+-			mutex_unlock(&fl_mutex);
+-			break;
+-
+-		default:
+-			pr_info("[hs03s i]Failed with no flashlight ops %d\n", cmd);
+-			return -ENOTTY;
+-			break;
+-	}
+-
+-	return ret;
+-}
+-/* HS03s code for DEVAL5625-1829 by chenjun at 2021/07/01 end */
+ static long flashlight_ioctl(
+ 		struct file *file, unsigned int cmd, unsigned long arg)
+ {
+@@ -970,15 +894,20 @@ static int flashlight_release(struct inode *inode, struct file *file)
+ 	struct flashlight_dev *fdev;
+ 
+ 	mutex_lock(&fl_mutex);
+-	list_for_each_entry(fdev, &flashlight_list, node) {
+-		if (!fdev->ops)
+-			continue;
+ 
+-		pr_debug("Release(%d,%d,%d)\n", fdev->dev_id.type,
+-				fdev->dev_id.ct, fdev->dev_id.part);
+-		if (fdev->enable != 0)
++#ifdef CONFIG_MTK_SM5714_FLASHLIGHT
++	if (!sm5714_is_fd_in_use())
++#endif
++	{
++		list_for_each_entry(fdev, &flashlight_list, node) {
++			if (!fdev->ops)
++				continue;
++
++			pr_debug("Release(%d,%d,%d)\n", fdev->dev_id.type,
++					fdev->dev_id.ct, fdev->dev_id.part);
+ 			fl_enable(fdev, 0);
+-		fdev->ops->flashlight_release();
++			fdev->ops->flashlight_release();
++		}
+ 	}
+ 	mutex_unlock(&fl_mutex);
+ 
+@@ -1638,86 +1567,6 @@ static ssize_t flashlight_sw_disable_store(struct device *dev,
+ }
+ static DEVICE_ATTR_RW(flashlight_sw_disable);
+ 
+-/* HS03s code for DEVAL5625-1829 by chenjun at 2021/07/01 start */
+-static int hs03s_torch_level=0;
+-
+-static ssize_t hs03s_torch_show(struct device *dev,
+-				struct device_attribute *attr, char *buf)
+-{
+-    return scnprintf(buf, PAGE_SIZE, "%d\n", hs03s_torch_level);
+-}
+-
+-static ssize_t hs03s_torch_store(struct device *dev,struct device_attribute *attr,
+-                    const char *buf, size_t len)
+-{
+-    int set_torch_level;
+-	struct flashlight_user_arg fl_arg;
+-	int ret;
+-    if (kstrtoint(buf, 0, &hs03s_torch_level))
+-    {
+-        pr_err("[hs03s E] hs03s add the torch stength error");
+-        return -EINVAL;
+-    }
+-	fl_arg.ct_id = 1;
+-	fl_arg.type_id = 1;
+-
+-    // pr_err("[hs03s E] hs03s set torch level is", hs03s_torch_level);
+-	switch(hs03s_torch_level)
+-    {
+-        case 1001:
+-            set_torch_level = 1;
+-            break;
+-        case 1002:
+-            set_torch_level = 2;
+-            break;
+-        case 1003:
+-            set_torch_level = 3;
+-            break;
+-        case 1004:
+-        case 1005:
+-            set_torch_level = 5;
+-            break;
+-        case 1006:
+-        case 1007:
+-        case 1008:
+-        case 1009:
+-            set_torch_level = 6;
+-            break;
+-        default:
+-            set_torch_level = 3;
+-            break;
+-    }
+-
+-	fl_arg.arg = set_torch_level;
+-	ret = k_hs03s_flashlight_ioctl(NULL, FLASH_IOC_SET_DUTY, (unsigned long)&fl_arg);
+-
+-	fl_arg.arg = 1;
+-	ret = k_hs03s_flashlight_ioctl(NULL, FLASH_IOC_SET_ONOFF, (unsigned long)&fl_arg);
+-
+-	pr_err("[hs03s E] hs03s set torch level %d ret = %d", set_torch_level, ret);
+-
+-	return len;
+-}
+-
+-struct class *hs03s_torch_class;
+-struct device *hs03s_torch_dev1;
+-
+-static DEVICE_ATTR(rear_flash, 0644, hs03s_torch_show, hs03s_torch_store);
+-static DEVICE_ATTR(rear_torch_flash, 0644, hs03s_torch_show, hs03s_torch_store);
+-
+-static void hs03s_create_torch_node(void)
+-{
+-    hs03s_torch_class = class_create(THIS_MODULE, "camera");
+-    hs03s_torch_dev1 = device_create(hs03s_torch_class, NULL, 0, NULL, "flash");
+-
+-    if (device_create_file(hs03s_torch_dev1, &dev_attr_rear_flash) < 0 || device_create_file(hs03s_torch_dev1, &dev_attr_rear_torch_flash) < 0)
+-    {
+-        device_destroy(hs03s_torch_class, 0);
+-        class_destroy(hs03s_torch_class);
+-    }
+-}
+-/* HS03s code for DEVAL5625-1829 by chenjun at 2021/07/01 end */
+-
+ /******************************************************************************
+  * Platform device and driver
+  *****************************************************************************/
+@@ -1741,8 +1590,7 @@ static int fl_uninit(void)
+ 		if (fdev->ops) {
+ 			fdev->ops->flashlight_open();
+ 			fdev->ops->flashlight_set_driver(1);
+-			if (fdev->enable != 0)
+-				fl_enable(fdev, 0);
++			fl_enable(fdev, 0);
+ 			fdev->ops->flashlight_set_driver(0);
+ 			fdev->ops->flashlight_release();
+ 		}
+@@ -1840,11 +1688,6 @@ static int flashlight_probe(struct platform_device *dev)
+ 	/* init flashlight */
+ 	fl_init();
+ 
+-/* HS03s code for DEVAL5625-1829 by chenjun at 2021/07/01 start */
+-    hs03s_create_torch_node();
+-    pr_err("[hs03s E] hs03s creat torch node OK!");
+-/* HS03s code for DEVAL5625-1829 by chenjun at 2021/07/01 end */
+-
+ 	pr_debug("Probe done\n");
+ 
+ 	return 0;
+diff --git a/drivers/misc/mediatek/flashlight/flashlight-device.c b/drivers/misc/mediatek/flashlight/flashlight-device.c
+index 619d92b98..d554cb800 100644
+--- a/drivers/misc/mediatek/flashlight/flashlight-device.c
++++ b/drivers/misc/mediatek/flashlight/flashlight-device.c
+@@ -5,127 +5,100 @@
+ 
+ #include "flashlight-core.h"
+ 
+-/*hs04 code for DEVAL6398A-46 by renxinglin at  2022/10/18 start*/
+-#ifdef CONFIG_HQ_PROJECT_HS03S
++#if defined(mt6739)
+ const struct flashlight_device_id flashlight_id[] = {
+ 	/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
+-	{0, 0, 0, "flashlights-aw36518", 0, 0},
+-	{0, 0, 0, "flashlights-sgm3785-gpio", 0, 0},
++	{0, 0, 0, "flashlights-rt4505", 0, 0},
+ };
+-#endif
+-#ifdef CONFIG_HQ_PROJECT_HS04
++#elif defined(mt6757)
++	#if defined(evb6757p_dm_64) || defined(k57pv1_dm_64) || \
++	defined(k57pv1_64_baymo) || defined(k57pv1_dm_64_bif) || \
++	defined(k57pv1_dm_64_baymo) || defined(k57pv1_dm_teei_2g) || \
++	defined(k57pv1_dm_64_zoom)
++	const struct flashlight_device_id flashlight_id[] = {
++		/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
++		{0, 0, 0, "flashlights-rt5081", 0, 0},
++		{0, 1, 0, "flashlights-rt5081", 1, 0},
++	};
++	#elif defined(CONFIG_MTK_FLASHLIGHT_RT5081)
++	const struct flashlight_device_id flashlight_id[] = {
++		/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
++		{0, 0, 0, "flashlights-rt5081", 0, 0},
++		{0, 1, 0, "flashlights-rt5081", 1, 0},
++	};
++	#else
++	const struct flashlight_device_id flashlight_id[] = {
++		/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
++		{0, 0, 0, "flashlights-lm3643", 0, 0},
++		{0, 1, 0, "flashlights-lm3643", 1, 0},
++	};
++	#endif
++#elif defined(mt6758)
+ const struct flashlight_device_id flashlight_id[] = {
+ 	/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
+-	{0, 0, 0, "flashlights-o21-sgm3785-gpio", 0, 0},
++	{0, 0, 0, "flashlights-mt6370", 0, 0},
++	{0, 1, 0, "flashlights-mt6370", 1, 0},
+ };
+-#endif
+-/*hs04 code for DEVAL6398A-46 by renxinglin at  2022/10/18 end*/
+-
+-/* hs14 code for SR-AL5628-01-161 by lisizhou at 2022-9-21 start */
+-#if defined(mt6768)
++#elif defined(mt6759)
++const struct flashlight_device_id flashlight_id[] = {
++	/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
++	{0, 0, 0, "flashlights-rt5081", 0, 0},
++	{0, 1, 0, "flashlights-rt5081", 1, 0},
++};
++#elif defined(mt6761)
++	#ifdef CONFIG_MTK_FLASHLIGHT_AW3644
++	const struct flashlight_device_id flashlight_id[] = {
++	/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
++		{0, 0, 0, "flashlights-aw3644", 0, 1},
++		{1, 0, 0, "flashlights-aw3644", 1, 1},
++	};
++	#else
++	const struct flashlight_device_id flashlight_id[] = {
++	/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
++		{0, 0, 0, "flashlights-none", -1, 0},
++		{0, 1, 0, "flashlights-none", -1, 0},
++		{1, 0, 0, "flashlights-none", -1, 0},
++		{1, 1, 0, "flashlights-none", -1, 0},
++		{0, 0, 1, "flashlights-none", -1, 0},
++		{0, 1, 1, "flashlights-none", -1, 0},
++		{1, 0, 1, "flashlights-none", -1, 0},
++		{1, 1, 1, "flashlights-none", -1, 0},
++	};
++	#endif
++#elif defined(mt6763)
++const struct flashlight_device_id flashlight_id[] = {
++	/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
++	{0, 0, 0, "flashlights-mt6370", 0, 0},
++	{0, 1, 0, "flashlights-mt6370", 1, 0},
++};
++#elif defined(mt6799)
++const struct flashlight_device_id flashlight_id[] = {
++	/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
++	{0, 0, 0, "flashlights-mt6336", 0, 0},
++	{0, 1, 0, "flashlights-mt6336", 1, 0},
++};
++#elif defined(mt8167)
++const struct flashlight_device_id flashlight_id[] = {
++	/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
++	{0, 0, 0, "flashlights-lm3642", 0, 0},
++};
++#elif defined(CONFIG_MTK_FLASHLIGHT_SYWT78)
++const struct flashlight_device_id flashlight_id[] = {
++	/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
++	{0, 0, 0, "flashlights-sywt78", 0, 0},
++};
++#else
+ const struct flashlight_device_id flashlight_id[] = {
+ 	/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
+-	{0, 0, 0, "flashlights-sgm3785-gpio", 0, 0},
++	{0, 0, 0, "flashlights-none", -1, 0},
++	{0, 1, 0, "flashlights-none", -1, 0},
++	{1, 0, 0, "flashlights-none", -1, 0},
++	{1, 1, 0, "flashlights-none", -1, 0},
++	{0, 0, 1, "flashlights-none", -1, 0},
++	{0, 1, 1, "flashlights-none", -1, 0},
++	{1, 0, 1, "flashlights-none", -1, 0},
++	{1, 1, 1, "flashlights-none", -1, 0},
+ };
+-/*hs04 code for DEVAL6398A-46 by renxinglin at  2022/10/18 start*/
+-// #elif defined(mt6739)
+-// /* hs14 code for SR-AL5628-01-161 by lisizhou at 2022-9-21 end */
+-// const struct flashlight_device_id flashlight_id[] = {
+-// 	/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
+-// 	{0, 0, 0, "flashlights-rt4505", 0, 0},
+-// };
+-// #elif defined(mt6757)
+-// 	#if defined(evb6757p_dm_64) || defined(k57pv1_dm_64) || \
+-// 	defined(k57pv1_64_baymo) || defined(k57pv1_dm_64_bif) || \
+-// 	defined(k57pv1_dm_64_baymo) || defined(k57pv1_dm_teei_2g) || \
+-// 	defined(k57pv1_dm_64_zoom)
+-// 	const struct flashlight_device_id flashlight_id[] = {
+-// 		/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
+-// 		{0, 0, 0, "flashlights-rt5081", 0, 0},
+-// 		{0, 1, 0, "flashlights-rt5081", 1, 0},
+-// 	};
+-// 	#elif defined(CONFIG_MTK_FLASHLIGHT_RT5081)
+-// 	const struct flashlight_device_id flashlight_id[] = {
+-// 		/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
+-// 		{0, 0, 0, "flashlights-rt5081", 0, 0},
+-// 		{0, 1, 0, "flashlights-rt5081", 1, 0},
+-// 	};
+-// 	#else
+-// 	const struct flashlight_device_id flashlight_id[] = {
+-// 		/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
+-// 		{0, 0, 0, "flashlights-lm3643", 0, 0},
+-// 		{0, 1, 0, "flashlights-lm3643", 1, 0},
+-// 	};
+-// 	#endif
+-// #elif defined(mt6758)
+-// const struct flashlight_device_id flashlight_id[] = {
+-// 	/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
+-// 	{0, 0, 0, "flashlights-mt6370", 0, 0},
+-// 	{0, 1, 0, "flashlights-none", -1, 0},
+-// };
+-// #elif defined(mt6759)
+-// const struct flashlight_device_id flashlight_id[] = {
+-// 	/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
+-// 	{0, 0, 0, "flashlights-rt5081", 0, 0},
+-// 	{0, 1, 0, "flashlights-rt5081", 1, 0},
+-// };
+-// #elif defined(mt6761)
+-// 	#ifdef CONFIG_MTK_FLASHLIGHT_AW3644
+-// 	const struct flashlight_device_id flashlight_id[] = {
+-// 	/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
+-// 		{0, 0, 0, "flashlights-aw3644", 0, 1},
+-// 		{1, 0, 0, "flashlights-aw3644", 1, 1},
+-// 	};
+-// 	#else
+-// 	const struct flashlight_device_id flashlight_id[] = {
+-// 	/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
+-// 		{0, 0, 0, "flashlights-none", -1, 0},
+-// 		{0, 1, 0, "flashlights-none", -1, 0},
+-// 		{1, 0, 0, "flashlights-none", -1, 0},
+-// 		{1, 1, 0, "flashlights-none", -1, 0},
+-// 		{0, 0, 1, "flashlights-none", -1, 0},
+-// 		{0, 1, 1, "flashlights-none", -1, 0},
+-// 		{1, 0, 1, "flashlights-none", -1, 0},
+-// 		{1, 1, 1, "flashlights-none", -1, 0},
+-// 	};
+-// 	#endif
+-// #elif defined(mt6763)
+-// const struct flashlight_device_id flashlight_id[] = {
+-// 	/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
+-// 	{0, 0, 0, "flashlights-mt6370", 0, 0},
+-// 	{0, 1, 0, "flashlights-none", -1, 0},
+-// };
+-// #elif defined(mt6799)
+-// const struct flashlight_device_id flashlight_id[] = {
+-// 	/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
+-// 	{0, 0, 0, "flashlights-mt6336", 0, 0},
+-// 	{0, 1, 0, "flashlights-mt6336", 1, 0},
+-// };
+-// #elif defined(mt8167)
+-// const struct flashlight_device_id flashlight_id[] = {
+-// 	/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
+-// 	{0, 0, 0, "flashlights-lm3642", 0, 0},
+-// };
+-// #elif defined(CONFIG_MTK_FLASHLIGHT_SYWT78)
+-// const struct flashlight_device_id flashlight_id[] = {
+-// 	/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
+-// 	{0, 0, 0, "flashlights-sywt78", 0, 0},
+-// };
+-// #else
+-// /* hs03s code for CAM-AL5625-01-324 by lisizhou at 2021/05/31 start */
+-// const struct flashlight_device_id flashlight_id[] = {
+-// 	/* {TYPE, CT, PART, "NAME", CHANNEL, DECOUPLE} */
+-// 	{0, 0, 0, "flashlights-aw36518", 0, 0},
+-// 	{0, 0, 0, "flashlights-sgm3785-gpio", 0, 0},
+-// 	{1, 0, 0, "flashlights-none", -1, 0},
+-// 	{1, 1, 0, "flashlights-none", -1, 0},
+-// 	{0, 0, 1, "flashlights-none", -1, 0},
+-// 	{0, 1, 1, "flashlights-none", -1, 0},
+-// 	{1, 0, 1, "flashlights-none", -1, 0},
+-// 	{1, 1, 1, "flashlights-none", -1, 0},
+-// };
+-// /* hs03s code for CAM-AL5625-01-324 by lisizhou at 2021/05/31 end */
+-/*hs04 code for DEVAL6398A-46 by renxinglin at  2022/10/18 end*/
+ #endif
+ 
+ const int flashlight_device_num =
+diff --git a/drivers/misc/mediatek/flashlight/flashlight-dt.h b/drivers/misc/mediatek/flashlight/flashlight-dt.h
+index 3e6f0f556..8bf57b790 100644
+--- a/drivers/misc/mediatek/flashlight/flashlight-dt.h
++++ b/drivers/misc/mediatek/flashlight/flashlight-dt.h
+@@ -26,4 +26,6 @@
+ 
+ #define AW3644_DTNAME_I2C "mediatek,strobe_main"
+ #define AW3644_DTNAME     "mediatek,flashlights_aw3644"
++
++#define SM5714_DTNAME     "mediatek,flashlights_sm5714"
+ #endif /* _FLASHLIGHT_DT_H */
+diff --git a/drivers/misc/mediatek/flashlight/flashlight.h b/drivers/misc/mediatek/flashlight/flashlight.h
+index 27d256b81..ce3acd4b6 100644
+--- a/drivers/misc/mediatek/flashlight/flashlight.h
++++ b/drivers/misc/mediatek/flashlight/flashlight.h
+@@ -39,12 +39,12 @@
+ #define FLASHLIGHT_SW_DISABLE_OFF	0
+ 
+ /* max duty number */
+-#define FLASHLIGHT_MAX_DUTY_NUM 40
++#define FLASHLIGHT_MAX_DUTY_NUM 60
+ 
+ /* flashlight arguments */
+-#define FLASHLIGHT_TYPE_MAX 2
+-#define FLASHLIGHT_CT_MAX 3
+-#define FLASHLIGHT_PART_MAX 2
++#define FLASHLIGHT_TYPE_MAX 1
++#define FLASHLIGHT_CT_MAX 1
++#define FLASHLIGHT_PART_MAX 1
+ struct flashlight_user_arg {
+ 	int type_id;
+ 	int ct_id;
+diff --git a/drivers/misc/mediatek/flashlight/flashlights-aw36518.c b/drivers/misc/mediatek/flashlight/flashlights-aw36518.c
+deleted file mode 100644
+index 44a76ba5f..000000000
+--- a/drivers/misc/mediatek/flashlight/flashlights-aw36518.c
++++ /dev/null
+@@ -1,842 +0,0 @@
+-/*
+-* Copyright (C) 2019 MediaTek Inc.
+-*
+-* This program is free software: you can redistribute it and/or modify
+-* it under the terms of the GNU General Public License version 2 as
+-* published by the Free Software Foundation.
+-*
+-* This program is distributed in the hope that it will be useful,
+-* but WITHOUT ANY WARRANTY; without even the implied warranty of
+-* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+-* GNU General Public License for more details.
+-*/
+-
+-#include <linux/kernel.h>
+-#include <linux/module.h>
+-#include <linux/init.h>
+-#include <linux/types.h>
+-#include <linux/wait.h>
+-#include <linux/slab.h>
+-#include <linux/fs.h>
+-#include <linux/sched.h>
+-#include <linux/poll.h>
+-#include <linux/device.h>
+-#include <linux/interrupt.h>
+-#include <linux/delay.h>
+-#include <linux/platform_device.h>
+-#include <linux/cdev.h>
+-#include <linux/err.h>
+-#include <linux/errno.h>
+-#include <linux/time.h>
+-#include <linux/io.h>
+-#include <linux/uaccess.h>
+-#include <linux/hrtimer.h>
+-#include <linux/ktime.h>
+-#include <linux/version.h>
+-#include <linux/mutex.h>
+-#include <linux/i2c.h>
+-#include <linux/leds.h>
+-#include <linux/of.h>
+-#include <linux/workqueue.h>
+-#include <linux/list.h>
+-#include "flashlight.h"
+-#include "flashlight-dt.h"
+-#include "flashlight-core.h"
+-
+-
+-/* device tree should be defined in flashlight-dt.h */
+-#ifndef AW36518_DTNAME
+-#define AW36518_DTNAME "mediatek,flashlights_aw36518"
+-#endif
+-#ifndef AW36518_DTNAME_I2C
+-#define AW36518_DTNAME_I2C "mediatek,flashlights_aw36518"
+-#endif
+-#define AW36518_NAME "flashlights-aw36518"
+-
+-#define AW36518_DRIVER_VERSION "V1.0.3"
+-
+-#define AW36518_REG_BOOST_CONFIG     (0x07)
+-#define AW36518_BIT_SOFT_RST_MASK    (~(1<<7))
+-#define AW36518_BIT_SOFT_RST_ENABLE  (1<<7)
+-#define AW36518_BIT_SOFT_RST_DISABLE (0<<7)
+-
+-/* define registers */
+-#define AW36518_REG_ENABLE           (0x01)
+-#define AW36518_MASK_ENABLE_LED1     (0x01)
+-#define AW36518_DISABLE              (0x00)
+-#define AW36518_ENABLE_LED1          (0x03)
+-#define AW36518_ENABLE_LED1_TORCH    (0x0B)
+-#define AW36518_ENABLE_LED1_FLASH    (0x0F)
+-
+-#define AW36518_REG_FLASH_LEVEL_LED1 (0x03)
+-#define AW36518_REG_TORCH_LEVEL_LED1 (0x05)
+-
+-
+-#define AW36518_REG_TIMING_CONF      (0x08)
+-#define AW36518_TORCH_RAMP_TIME      (0x10)
+-#define AW36518_FLASH_TIMEOUT        (0x0A)
+-#define AW36518_CHIP_STANDBY         (0x80)
+-
+-/* define channel, level */
+-#define AW36518_CHANNEL_NUM          1
+-#define AW36518_CHANNEL_CH1          0
+-
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/07/20 start */
+-#define AW36518_LEVEL_NUM            32
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/07/20 end */
+-#define AW36518_LEVEL_TORCH          7
+-
+-#define AW_I2C_RETRIES			5
+-#define AW_I2C_RETRY_DELAY		2
+-
+-/*hs03s code add for flashlights_aw36518 by chengzhi at 2021.06.24 begin*/
+-/**this must todo to compatible other flash device**/
+-#define SGM3785_GPIO_NAME "flashlights-sgm3785-gpio"
+-/*hs03s code add for flashlights_aw36518 by chengzhi at 2021.06.24 end*/
+-
+-
+-/* define mutex and work queue */
+-static DEFINE_MUTEX(aw36518_mutex);
+-static struct work_struct aw36518_work_ch1;
+-
+-struct i2c_client *aw36518_flashlight_client;
+-
+-/* define usage count */
+-static int use_count;
+-
+-/* define i2c */
+-static struct i2c_client *aw36518_i2c_client;
+-
+-/* platform data
+-* torch_pin_enable: TX1/TORCH pin isa hardware TORCH enable
+-* pam_sync_pin_enable: TX2 Mode The ENVM/TX2 is a PAM Sync. on input
+-* thermal_comp_mode_enable: LEDI/NTC pin in Thermal Comparator Mode
+-* strobe_pin_disable: STROBE Input disabled
+-* vout_mode_enable: Voltage Out Mode enable
+-*/
+-struct aw36518_platform_data {
+-	u8 torch_pin_enable;
+-	u8 pam_sync_pin_enable;
+-	u8 thermal_comp_mode_enable;
+-	u8 strobe_pin_disable;
+-	u8 vout_mode_enable;
+-};
+-
+-/* aw36518 chip data */
+-struct aw36518_chip_data {
+-	struct i2c_client *client;
+-	struct aw36518_platform_data *pdata;
+-	struct mutex lock;
+-	u8 last_flag;
+-	u8 no_pdata;
+-};
+-
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/07/20 start */
+-/* aw36518 support mode */
+-typedef enum {
+-    AW36518_MODE_SHUTOFF = 0,
+-    AW36518_MODE_TORCH,
+-    AW36518_MODE_PREFLASH,
+-    AW36518_MODE_FLASH,
+-    AW36518_MODE_MAX,
+-}aw36518_mode_t;
+-
+-aw36518_mode_t aw36518_mode = 0;
+-/******************************************************************************
+- * aw36518 operations
+- *****************************************************************************/
+-/* hs03s code for CAM-AL5625-01-247 by chenjun at 2021/07/23 start */
+-static const unsigned char aw36518_torch_level[AW36518_LEVEL_NUM] = {
+-	0x15, 0x15, 0x29, 0x3e, 0x3e, 0x67, 0x7a, 0x84, 0x84, 0x84,
+-	0x84, 0x84, 0x84, 0x84, 0x84, 0x84, 0x84, 0x84, 0x84, 0x84,
+-	0x84, 0x84, 0x84, 0x84, 0x84, 0x84, 0x84, 0x84, 0x84, 0x84,
+-	0x84, 0x84};
+-/* hs03s code for CAM-AL5625-01-247 by chenjun at 2021/07/23 end */
+-
+-static const unsigned char aw36518_flash_level[AW36518_LEVEL_NUM] = {
+-	10, 10, //the smallest is 10
+-	14, 18, 22, 26, 30, 34, 38, 42, 46, 50, 54, 58, 62, 66,
+-	70, 74, 78, 82, 86, 90, 94, 98, 102, 106, 110, 114, 118, 122, 126, 130};
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/07/20 end */
+-static volatile unsigned char aw36518_reg_enable;
+-static volatile int aw36518_level_ch1 = -1;
+-
+-
+-static int aw36518_verify_level(int level)
+-{
+-	if (level < 0)
+-		level = 0;
+-
+-/* hs03s code for CAM-AL5625-01-247 by chenjun at 2021/07/23 start */
+-	else if (level >= AW36518_LEVEL_NUM)
+-		level = AW36518_LEVEL_NUM - 1;
+-/* hs03s code for CAM-AL5625-01-247 by chenjun at 2021/07/23 end */
+-
+-	return level;
+-}
+-
+-/* i2c wrapper function */
+-static int aw36518_i2c_write(struct i2c_client *client, unsigned char reg, unsigned char val)
+-{
+-	int ret;
+-	unsigned char cnt = 0;
+-
+-	while (cnt < AW_I2C_RETRIES) {
+-		ret = i2c_smbus_write_byte_data(client, reg, val);
+-		if (ret < 0) {
+-			pr_info("%s: i2c_write addr=0x%02X, data=0x%02X, cnt=%d, error=%d\n",
+-				   __func__, reg, val, cnt, ret);
+-		} else {
+-			break;
+-		}
+-		cnt++;
+-		msleep(AW_I2C_RETRY_DELAY);
+-	}
+-
+-	return ret;
+-}
+-
+-static int aw36518_i2c_read(struct i2c_client *client, unsigned char reg, unsigned char *val)
+-{
+-	int ret;
+-	unsigned char cnt = 0;
+-
+-	while (cnt < AW_I2C_RETRIES) {
+-		ret = i2c_smbus_read_byte_data(client, reg);
+-		if (ret < 0) {
+-			pr_info("%s: i2c_read addr=0x%02X, cnt=%d, error=%d\n",
+-				   __func__, reg, cnt, ret);
+-		} else {
+-			*val = ret;
+-			break;
+-		}
+-		cnt++;
+-		msleep(AW_I2C_RETRY_DELAY);
+-	}
+-
+-	return ret;
+-}
+-
+-static void aw36518_soft_reset(void)
+-{
+-	unsigned char reg_val;
+-
+-	aw36518_i2c_read(aw36518_i2c_client, AW36518_REG_BOOST_CONFIG, &reg_val);
+-	reg_val &= AW36518_BIT_SOFT_RST_MASK;
+-	reg_val |= AW36518_BIT_SOFT_RST_ENABLE;
+-	aw36518_i2c_write(aw36518_i2c_client, AW36518_REG_BOOST_CONFIG, reg_val);
+-	msleep(5);
+-}
+-
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/07/20 start */
+-/* flashlight enable function */
+-static int aw36518_enable_ch1(void)
+-{
+-	unsigned char reg, val;
+-
+-	reg = AW36518_REG_ENABLE;
+-	if ( aw36518_mode == AW36518_MODE_FLASH ) {
+-		/* flash mode */
+-		pr_info("flash mode enter:");
+-		aw36518_reg_enable |= AW36518_ENABLE_LED1_FLASH;
+-	} else {
+-		/* torch mode */
+-		pr_info("torch mode enter:");
+-		aw36518_reg_enable |= AW36518_ENABLE_LED1_TORCH;
+-	}
+-	val = aw36518_reg_enable;
+-
+-	return aw36518_i2c_write(aw36518_i2c_client, reg, val);
+-}
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/07/20 end */
+-
+-
+-/* flashlight disable function */
+-static int aw36518_disable_ch1(void)
+-{
+-	unsigned char reg, val;
+-
+-	reg = AW36518_REG_ENABLE;
+-	aw36518_reg_enable &= (~AW36518_ENABLE_LED1_FLASH);
+-	val = aw36518_reg_enable;
+-
+-	return aw36518_i2c_write(aw36518_i2c_client, reg, val);
+-}
+-
+-static int aw36518_enable(int channel)
+-{
+-	if (channel == AW36518_CHANNEL_CH1)
+-		aw36518_enable_ch1();
+-	else {
+-		pr_err("Error channel\n");
+-		return -1;
+-	}
+-
+-	return 0;
+-}
+-
+-static int aw36518_disable(int channel)
+-{
+-	if (channel == AW36518_CHANNEL_CH1)
+-		aw36518_disable_ch1();
+-	else {
+-		pr_err("Error channel\n");
+-		return -1;
+-	}
+-
+-	return 0;
+-}
+-
+-/* HS03s code for DEVAL5625-1829 by chenjun at 2021/07/01 start */
+-/* set flashlight level */
+-static int aw36518_set_level_ch1(int level)
+-{
+-	int ret;
+-	unsigned char reg, val;
+-
+-	level = aw36518_verify_level(level);
+-pr_err("[o6codedebug-setduty-aw36518] level=%d",level);
+-	/* set torch brightness level */
+-	reg = AW36518_REG_TORCH_LEVEL_LED1;
+-	val = aw36518_torch_level[level];
+-pr_err("[o6codedebug-setduty-aw36518] 01 val=%d",val);
+-	ret = aw36518_i2c_write(aw36518_i2c_client, reg, val);
+-
+-	aw36518_level_ch1 = level;
+-
+-	/* set flash brightness level */
+-	reg = AW36518_REG_FLASH_LEVEL_LED1;
+-	val = aw36518_flash_level[level];
+-pr_err("[o6codedebug-setduty-aw36518] 02 val=%d",val);
+-	ret = aw36518_i2c_write(aw36518_i2c_client, reg, val);
+-
+-pr_err("[o6codedebug-setduty-aw36518] end");
+-	return ret;
+-}
+-/* HS03s code for DEVAL5625-1829 by chenjun at 2021/07/01 end */
+-
+-
+-static int aw36518_set_level(int channel, int level)
+-{
+-	if (channel == AW36518_CHANNEL_CH1)
+-		aw36518_set_level_ch1(level);
+-	else {
+-		pr_err("Error channel\n");
+-		return -1;
+-	}
+-
+-	return 0;
+-}
+-
+-/* flashlight init */
+-int aw36518_init(void)
+-{
+-	int ret;
+-	unsigned char reg, val;
+-
+-	usleep_range(2000, 2500);
+-
+-	/* clear enable register */
+-	reg = AW36518_REG_ENABLE;
+-	val = AW36518_DISABLE;
+-	ret = aw36518_i2c_write(aw36518_i2c_client, reg, val);
+-
+-	aw36518_reg_enable = val;
+-
+-	/* set torch current ramp time and flash timeout */
+-	reg = AW36518_REG_TIMING_CONF;
+-	val = AW36518_TORCH_RAMP_TIME | AW36518_FLASH_TIMEOUT;
+-	ret = aw36518_i2c_write(aw36518_i2c_client, reg, val);
+-
+-	return ret;
+-}
+-
+-/* flashlight uninit */
+-int aw36518_uninit(void)
+-{
+-	aw36518_disable(AW36518_CHANNEL_CH1);
+-
+-	return 0;
+-}
+-
+-
+-/******************************************************************************
+- * Timer and work queue
+- *****************************************************************************/
+-static struct hrtimer aw36518_timer_ch1;
+-static unsigned int aw36518_timeout_ms[AW36518_CHANNEL_NUM];
+-
+-static void aw36518_work_disable_ch1(struct work_struct *data)
+-{
+-	pr_info("ht work queue callback\n");
+-	aw36518_disable_ch1();
+-}
+-
+-static enum hrtimer_restart aw36518_timer_func_ch1(struct hrtimer *timer)
+-{
+-	schedule_work(&aw36518_work_ch1);
+-	return HRTIMER_NORESTART;
+-}
+-
+-
+-int aw36518_timer_start(int channel, ktime_t ktime)
+-{
+-	if (channel == AW36518_CHANNEL_CH1)
+-		hrtimer_start(&aw36518_timer_ch1, ktime, HRTIMER_MODE_REL);
+-	else {
+-		pr_err("Error channel\n");
+-		return -1;
+-	}
+-
+-	return 0;
+-}
+-
+-int aw36518_timer_cancel(int channel)
+-{
+-	if (channel == AW36518_CHANNEL_CH1)
+-		hrtimer_cancel(&aw36518_timer_ch1);
+-	else {
+-		pr_err("Error channel\n");
+-		return -1;
+-	}
+-
+-	return 0;
+-}
+-
+-
+-/******************************************************************************
+- * Flashlight operations
+- *****************************************************************************/
+-static int aw36518_ioctl(unsigned int cmd, unsigned long arg)
+-{
+-	struct flashlight_dev_arg *fl_arg;
+-	int channel;
+-	ktime_t ktime;
+-
+-	fl_arg = (struct flashlight_dev_arg *)arg;
+-	channel = fl_arg->channel;
+-
+-	/* verify channel */
+-	if (channel < 0 || channel >= AW36518_CHANNEL_NUM) {
+-		pr_err("Failed with error channel\n");
+-		return -EINVAL;
+-	}
+-
+-	switch (cmd) {
+-    case FLASH_IOC_PRE_ON:   //125  flash
+-        aw36518_mode = AW36518_MODE_FLASH;
+-		pr_info("aw36518 cmd flash");
+-        break;
+-    case FLASH_IOC_SET_SCENARIO :  //215
+-        aw36518_mode = AW36518_MODE_TORCH;
+-		pr_info("aw36518 cmd torch");
+-        break;
+-    case FLASH_IOC_IS_CHARGER_READY:  //210 preflash
+-		pr_info("aw36518 cmd preflash");
+-        aw36518_mode = AW36518_MODE_PREFLASH;
+-        break;
+-	case FLASH_IOC_SET_TIME_OUT_TIME_MS:
+-		pr_info("FLASH_IOC_SET_TIME_OUT_TIME_MS(%d): %d\n",
+-				channel, (int)fl_arg->arg);
+-		aw36518_timeout_ms[channel] = fl_arg->arg;
+-		break;
+-
+-	case FLASH_IOC_SET_DUTY:
+-		pr_info("FLASH_IOC_SET_DUTY(%d): %d\n",
+-				channel, (int)fl_arg->arg);
+-		aw36518_set_level(channel, fl_arg->arg);
+-		break;
+-
+-	case FLASH_IOC_SET_ONOFF:
+-		pr_info("FLASH_IOC_SET_ONOFF(%d): %d\n",
+-				channel, (int)fl_arg->arg);
+-		if (fl_arg->arg == 1) {
+-			if (aw36518_timeout_ms[channel]) {
+-				ktime =
+-				ktime_set(aw36518_timeout_ms[channel] / 1000,
+-				(aw36518_timeout_ms[channel] % 1000) * 1000000);
+-				aw36518_timer_start(channel, ktime);
+-			}
+-			aw36518_enable(channel);
+-		} else {
+-			aw36518_disable(channel);
+-			aw36518_timer_cancel(channel);
+-		}
+-		aw36518_mode = AW36518_MODE_SHUTOFF;
+-		break;
+-
+-	default:
+-		pr_info("No such command and arg(%d): (%d, %d)\n",
+-				channel, _IOC_NR(cmd), (int)fl_arg->arg);
+-		return -ENOTTY;
+-	}
+-
+-	return 0;
+-}
+-
+-static int aw36518_open(void)
+-{
+-	/* Actual behavior move to set driver function */
+-	/*since power saving issue */
+-	return 0;
+-}
+-
+-static int aw36518_release(void)
+-{
+-	/* uninit chip and clear usage count */
+-	mutex_lock(&aw36518_mutex);
+-	use_count--;
+-	if (!use_count)
+-		aw36518_uninit();
+-	if (use_count < 0)
+-		use_count = 0;
+-	mutex_unlock(&aw36518_mutex);
+-
+-	pr_info("Release: %d\n", use_count);
+-
+-	return 0;
+-}
+-
+-static int aw36518_set_driver(int set)
+-{
+-	/* init chip and set usage count */
+-	mutex_lock(&aw36518_mutex);
+-	if (!use_count)
+-		aw36518_init();
+-	use_count++;
+-	mutex_unlock(&aw36518_mutex);
+-
+-	pr_info("Set driver: %d\n", use_count);
+-
+-	return 0;
+-}
+-
+-static ssize_t aw36518_strobe_store(struct flashlight_arg arg)
+-{
+-	aw36518_set_driver(1);
+-	aw36518_set_level(arg.ct, arg.level);
+-	aw36518_enable(arg.ct);
+-	msleep(arg.dur);
+-	aw36518_disable(arg.ct);
+-	aw36518_set_driver(0);
+-
+-	return 0;
+-}
+-
+-static struct flashlight_operations aw36518_ops = {
+-	aw36518_open,
+-	aw36518_release,
+-	aw36518_ioctl,
+-	aw36518_strobe_store,
+-	aw36518_set_driver
+-};
+-
+-
+-/******************************************************************************
+- * I2C device and driver
+- *****************************************************************************/
+-static int aw36518_chip_init(struct aw36518_chip_data *chip)
+-{
+-	/* NOTE: Chip initialication move to
+-	*"set driver" operation for power saving issue.
+-	* aw36518_init();
+-	*/
+-	unsigned char reg_val=0;
+-	aw36518_i2c_read(aw36518_i2c_client, 0x00, &reg_val);
+-	pr_err("[o6codedebug-aw36518chipid] chipid = 0x%x",reg_val);
+-	if(0x30 == reg_val)
+-	{
+-		return 0;
+-	}
+-	else{
+-		return -1;
+-	}
+-}
+-
+-/***************************************************************************/
+-/*AW36518 Debug file */
+-/***************************************************************************/
+-static ssize_t
+-aw36518_get_reg(struct device *cd, struct device_attribute *attr, char *buf)
+-{
+-	unsigned char reg_val;
+-	unsigned char i;
+-	ssize_t len = 0;
+-
+-	for (i = 0; i < 0x0E; i++) {
+-		aw36518_i2c_read(aw36518_i2c_client, i, &reg_val);
+-		len += snprintf(buf+len, PAGE_SIZE-len,
+-			"reg0x%2X = 0x%2X\n", i, reg_val);
+-	}
+-	len += snprintf(buf+len, PAGE_SIZE-len, "\r\n");
+-	return len;
+-}
+-
+-static ssize_t aw36518_set_reg(struct device *cd,
+-		struct device_attribute *attr, const char *buf, size_t len)
+-{
+-	unsigned int databuf[2];
+-
+-	if (sscanf(buf, "%x %x", &databuf[0], &databuf[1]) == 2)
+-		aw36518_i2c_write(aw36518_i2c_client, databuf[0], databuf[1]);
+-	return len;
+-}
+-
+-static DEVICE_ATTR(reg, 0660, aw36518_get_reg, aw36518_set_reg);
+-
+-static int aw36518_create_sysfs(struct i2c_client *client)
+-{
+-	int err;
+-	struct device *dev = &(client->dev);
+-
+-	err = device_create_file(dev, &dev_attr_reg);
+-
+-	return err;
+-}
+-
+-static int
+-aw36518_i2c_probe(struct i2c_client *client, const struct i2c_device_id *id)
+-{
+-	struct aw36518_chip_data *chip;
+-	struct aw36518_platform_data *pdata = client->dev.platform_data;
+-	int err;
+-
+-	pr_info("%s Probe start.\n", __func__);
+-
+-	/* check i2c */
+-	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C)) {
+-		pr_err("Failed to check i2c functionality.\n");
+-		err = -ENODEV;
+-		goto err_out;
+-	}
+-
+-	/* init chip private data */
+-	chip = kzalloc(sizeof(struct aw36518_chip_data), GFP_KERNEL);
+-	if (!chip) {
+-		err = -ENOMEM;
+-		goto err_out;
+-	}
+-	chip->client = client;
+-
+-	/* init platform data */
+-	if (!pdata) {
+-		pr_err("Platform data does not exist\n");
+-		pdata =
+-		kzalloc(sizeof(struct aw36518_platform_data), GFP_KERNEL);
+-		if (!pdata) {
+-			err = -ENOMEM;
+-			goto err_init_pdata;
+-		}
+-		chip->no_pdata = 1;
+-	}
+-	chip->pdata = pdata;
+-	i2c_set_clientdata(client, chip);
+-	aw36518_i2c_client = client;
+-
+-	/* init mutex and spinlock */
+-	mutex_init(&chip->lock);
+-
+-	/* soft rst */
+-	aw36518_soft_reset();
+-
+-	/* init work queue */
+-	INIT_WORK(&aw36518_work_ch1, aw36518_work_disable_ch1);
+-
+-	/* init timer */
+-	hrtimer_init(&aw36518_timer_ch1, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+-	aw36518_timer_ch1.function = aw36518_timer_func_ch1;
+-	aw36518_timeout_ms[AW36518_CHANNEL_CH1] = 100;
+-	
+-	/* init chip hw */
+-	/*hs03s code add for flashlights_aw36518 by chengzhi at 2021.06.13 begin*/
+-	/**this must todo to compatible other flash device**/
+-	if( 0 != aw36518_chip_init(chip)){
+-		goto err_init_pdata;
+-	}else{
+-		flashlight_dev_unregister(SGM3785_GPIO_NAME);
+-	}
+-	/*hs03s code add for flashlights_aw36518 by chengzhi at 2021.06.13 end*/
+-
+-	/* register flashlight operations */
+-	if (flashlight_dev_register(AW36518_NAME, &aw36518_ops)) {
+-		pr_err("Failed to register flashlight device.\n");
+-		err = -EFAULT;
+-		goto err_free;
+-	}
+-
+-	/* clear usage count */
+-	use_count = 0;
+-
+-	aw36518_create_sysfs(client);
+-
+-	pr_info("%s Probe done.\n", __func__);
+-
+-	return 0;
+-
+-err_free:
+-	kfree(chip->pdata);
+-err_init_pdata:
+-	i2c_set_clientdata(client, NULL);
+-	kfree(chip);
+-err_out:
+-	return err;
+-}
+-
+-static int aw36518_i2c_remove(struct i2c_client *client)
+-{
+-	struct aw36518_chip_data *chip = i2c_get_clientdata(client);
+-
+-	pr_info("Remove start.\n");
+-
+-	/* flush work queue */
+-	flush_work(&aw36518_work_ch1);
+-
+-	/* unregister flashlight operations */
+-	flashlight_dev_unregister(AW36518_NAME);
+-
+-	/* free resource */
+-	if (chip->no_pdata)
+-		kfree(chip->pdata);
+-	kfree(chip);
+-
+-	pr_info("Remove done.\n");
+-
+-	return 0;
+-}
+-
+-static void aw36518_i2c_shutdown(struct i2c_client *client)
+-{
+-	pr_info("aw36518 shutdown start.\n");
+-
+-	aw36518_i2c_write(aw36518_i2c_client, AW36518_REG_ENABLE,
+-						AW36518_CHIP_STANDBY);
+-
+-	pr_info("aw36518 shutdown done.\n");
+-}
+-
+-
+-static const struct i2c_device_id aw36518_i2c_id[] = {
+-	{AW36518_NAME, 0},
+-	{}
+-};
+-
+-#ifdef CONFIG_OF
+-static const struct of_device_id aw36518_i2c_of_match[] = {
+-	{.compatible = AW36518_DTNAME_I2C},
+-	{},
+-};
+-#endif
+-
+-static struct i2c_driver aw36518_i2c_driver = {
+-	.driver = {
+-		   .name = AW36518_NAME,
+-#ifdef CONFIG_OF
+-		   .of_match_table = aw36518_i2c_of_match,
+-#endif
+-		   },
+-	.probe = aw36518_i2c_probe,
+-	.remove = aw36518_i2c_remove,
+-	.shutdown = aw36518_i2c_shutdown,
+-	.id_table = aw36518_i2c_id,
+-};
+-
+-
+-/******************************************************************************
+- * Platform device and driver
+- *****************************************************************************/
+-static int aw36518_probe(struct platform_device *dev)
+-{
+-	pr_info("%s Probe start.\n", __func__);
+-
+-	if (i2c_add_driver(&aw36518_i2c_driver)) {
+-		pr_err("Failed to add i2c driver.\n");
+-		return -1;
+-	}
+-
+-	pr_info("%s Probe done.\n", __func__);
+-
+-	return 0;
+-}
+-
+-static int aw36518_remove(struct platform_device *dev)
+-{
+-	pr_info("Remove start.\n");
+-
+-	i2c_del_driver(&aw36518_i2c_driver);
+-
+-	pr_info("Remove done.\n");
+-
+-	return 0;
+-}
+-
+-#ifdef CONFIG_OF
+-static const struct of_device_id aw36518_of_match[] = {
+-	{.compatible = AW36518_DTNAME},
+-	{},
+-};
+-MODULE_DEVICE_TABLE(of, aw36518_of_match);
+-#else
+-static struct platform_device aw36518_platform_device[] = {
+-	{
+-		.name = AW36518_NAME,
+-		.id = 0,
+-		.dev = {}
+-	},
+-	{}
+-};
+-MODULE_DEVICE_TABLE(platform, aw36518_platform_device);
+-#endif
+-
+-static struct platform_driver aw36518_platform_driver = {
+-	.probe = aw36518_probe,
+-	.remove = aw36518_remove,
+-	.driver = {
+-		.name = AW36518_NAME,
+-		.owner = THIS_MODULE,
+-#ifdef CONFIG_OF
+-		.of_match_table = aw36518_of_match,
+-#endif
+-	},
+-};
+-
+-static int __init flashlight_aw36518_init(void)
+-{
+-	int ret;
+-
+-	pr_info("%s driver version %s.\n", __func__, AW36518_DRIVER_VERSION);
+-
+-#ifndef CONFIG_OF
+-	ret = platform_device_register(&aw36518_platform_device);
+-	if (ret) {
+-		pr_err("Failed to register platform device\n");
+-		return ret;
+-	}
+-#endif
+-
+-	ret = platform_driver_register(&aw36518_platform_driver);
+-	if (ret) {
+-		pr_err("Failed to register platform driver\n");
+-		return ret;
+-	}
+-
+-	pr_info("flashlight_aw36518 Init done.\n");
+-
+-	return 0;
+-}
+-
+-static void __exit flashlight_aw36518_exit(void)
+-{
+-	pr_info("flashlight_aw36518-Exit start.\n");
+-
+-	platform_driver_unregister(&aw36518_platform_driver);
+-
+-	pr_info("flashlight_aw36518 Exit done.\n");
+-}
+-
+-module_init(flashlight_aw36518_init);
+-module_exit(flashlight_aw36518_exit);
+-
+-MODULE_LICENSE("GPL");
+-MODULE_AUTHOR("Joseph <zhangzetao@awinic.com.cn>");
+-MODULE_DESCRIPTION("AW Flashlight AW36518 Driver");
+-
+diff --git a/drivers/misc/mediatek/flashlight/flashlights-mt6360.c b/drivers/misc/mediatek/flashlight/flashlights-mt6360.c
+index a4bd51447..7412e1a23 100644
+--- a/drivers/misc/mediatek/flashlight/flashlights-mt6360.c
++++ b/drivers/misc/mediatek/flashlight/flashlights-mt6360.c
+@@ -20,7 +20,6 @@
+ #include <linux/power_supply.h>
+ 
+ #include "richtek/rt-flashlight.h"
+-#include "v1/mtk_charger.h"
+ 
+ #include "flashlight-core.h"
+ #include "flashlight-dt.h"
+@@ -44,7 +43,7 @@
+ #define MT6360_ENABLE_TORCH 1
+ #define MT6360_ENABLE_FLASH 2
+ 
+-#define MT6360_LEVEL_NUM 38
++#define MT6360_LEVEL_NUM 32
+ #define MT6360_LEVEL_TORCH 16
+ #define MT6360_LEVEL_FLASH MT6360_LEVEL_NUM
+ #define MT6360_WDT_TIMEOUT 1248 /* ms */
+@@ -77,12 +76,6 @@ struct mt6360_platform_data {
+ 	struct flashlight_device_id *dev_id;
+ };
+ 
+-#if defined(CONFIG_MACH_MT6877) || defined(CONFIG_MACH_MT6833) \
+-|| defined(CONFIG_MACH_MT6893)
+-/* define charger consumer */
+-static struct charger_consumer *flashlight_charger_consumer;
+-#define CHARGER_SUPPLY_NAME "charger_port1"
+-#else
+ /******************************************************************************
+  * Charger power supply class
+  *****************************************************************************/
+@@ -107,7 +100,6 @@ static int mt6360_high_voltage_supply(int enable)
+ 
+ 	return ret;
+ }
+-#endif
+ 
+ /******************************************************************************
+  * mt6360 operations
+@@ -116,7 +108,7 @@ static const int mt6360_current[MT6360_LEVEL_NUM] = {
+ 	  25,   50,  75, 100, 125, 150, 175,  200,  225,  250,
+ 	 275,  300, 325, 350, 375, 400, 450,  500,  550,  600,
+ 	 650,  700, 750, 800, 850, 900, 950, 1000, 1050, 1100,
+-	1150, 1200, 1250, 1300, 1350, 1400, 1450, 1500
++	1150, 1200
+ };
+ 
+ static const unsigned char mt6360_torch_level[MT6360_LEVEL_TORCH] = {
+@@ -129,7 +121,7 @@ static const unsigned char mt6360_strobe_level[MT6360_LEVEL_FLASH] = {
+ 	0x00, 0x04, 0x08, 0x0C, 0x10, 0x14, 0x18, 0x1C, 0x20, 0x24,
+ 	0x28, 0x2C, 0x30, 0x34, 0x38, 0x3C, 0x44, 0x4C, 0x54, 0x5C,
+ 	0x64, 0x6C, 0x74, 0x78, 0x7C, 0x80, 0x84, 0x88, 0x8C, 0x90,
+-	0x94, 0x98, 0x9C, 0xA0, 0xA4, 0xA8, 0xAC, 0xB0
++	0x94, 0x98
+ };
+ 
+ static int mt6360_decouple_mode;
+@@ -357,25 +349,13 @@ static int mt6360_set_scenario(int scenario)
+ 	if (scenario & FLASHLIGHT_SCENARIO_CAMERA_MASK) {
+ 		if (!is_decrease_voltage) {
+ 			pr_info("Decrease voltage level.\n");
+-#if defined(CONFIG_MACH_MT6877) || defined(CONFIG_MACH_MT6833) \
+-|| defined(CONFIG_MACH_MT6893)
+-			charger_manager_enable_high_voltage_charging(
+-				flashlight_charger_consumer, false);
+-#else
+ 			mt6360_high_voltage_supply(0);
+-#endif
+ 			is_decrease_voltage = 1;
+ 		}
+ 	} else {
+ 		if (is_decrease_voltage) {
+ 			pr_info("Increase voltage level.\n");
+-#if defined(CONFIG_MACH_MT6877) || defined(CONFIG_MACH_MT6833) \
+-|| defined(CONFIG_MACH_MT6893)
+-			charger_manager_enable_high_voltage_charging(
+-				flashlight_charger_consumer, true);
+-#else
+ 			mt6360_high_voltage_supply(1);
+-#endif
+ 			is_decrease_voltage = 0;
+ 		}
+ 	}
+@@ -660,13 +640,7 @@ static int mt6360_release(void)
+ 	/* If camera NE, we need to enable pe by ourselves*/
+ 	if (fd_use_count == 0 && is_decrease_voltage) {
+ 		pr_info("Increase voltage level.\n");
+-#if defined(CONFIG_MACH_MT6877) || defined(CONFIG_MACH_MT6833) \
+-|| defined(CONFIG_MACH_MT6893)
+-			charger_manager_enable_high_voltage_charging(
+-				flashlight_charger_consumer, true);
+-#else
+-			mt6360_high_voltage_supply(1);
+-#endif
++		mt6360_high_voltage_supply(1);
+ 		is_decrease_voltage = 0;
+ 	}
+ 	mutex_unlock(&mt6360_mutex);
+@@ -851,16 +825,7 @@ static int mt6360_probe(struct platform_device *pdev)
+ 	if (flashlight_set_strobe_timeout(flashlight_dev_ch1,
+ 				MT6360_HW_TIMEOUT, MT6360_HW_TIMEOUT + 200) < 0)
+ 		pr_info("Failed to set strobe timeout.\n");
+-#if defined(CONFIG_MACH_MT6877) || defined(CONFIG_MACH_MT6833) \
+-|| defined(CONFIG_MACH_MT6893)
+-	/* get charger consumer manager */
+-	flashlight_charger_consumer = charger_manager_get_by_name(
+-			&flashlight_dev_ch1->dev, CHARGER_SUPPLY_NAME);
+-	if (!flashlight_charger_consumer) {
+-		pr_info("Failed to get charger manager.\n");
+-		return -EFAULT;
+-	}
+-#endif
++
+ 	/* register flashlight device */
+ 	if (pdata->channel_num) {
+ 		for (i = 0; i < pdata->channel_num; i++)
+diff --git a/drivers/misc/mediatek/flashlight/flashlights-mt6370.c b/drivers/misc/mediatek/flashlight/flashlights-mt6370.c
+index af355426d..6ae689fa3 100644
+--- a/drivers/misc/mediatek/flashlight/flashlights-mt6370.c
++++ b/drivers/misc/mediatek/flashlight/flashlights-mt6370.c
+@@ -20,7 +20,6 @@
+ #include <linux/power_supply.h>
+ 
+ #include "richtek/rt-flashlight.h"
+-#include "v1/mtk_charger.h"
+ 
+ #include "flashlight-core.h"
+ #include "flashlight-dt.h"
+@@ -68,11 +67,6 @@ static struct flashlight_device *flashlight_dev_ch2;
+ #define RT_FLED_DEVICE_CH1  "mt-flash-led1"
+ #define RT_FLED_DEVICE_CH2  "mt-flash-led2"
+ 
+-#if defined(CONFIG_MACH_MT6768) || defined(CONFIG_MACH_MT6781)
+-/* define charger consumer */
+-static struct charger_consumer *flashlight_charger_consumer;
+-#define CHARGER_SUPPLY_NAME "charger_port1"
+-#endif
+ /* is decrease voltage */
+ static int is_decrease_voltage;
+ 
+@@ -82,7 +76,6 @@ struct mt6370_platform_data {
+ 	struct flashlight_device_id *dev_id;
+ };
+ 
+-#if !defined(CONFIG_MACH_MT6768) && !defined(CONFIG_MACH_MT6781)
+ /******************************************************************************
+  * Charger power supply class
+  *****************************************************************************/
+@@ -107,7 +100,6 @@ static int mt6370_high_voltage_supply(int enable)
+ 
+ 	return ret;
+ }
+-#endif
+ 
+ /******************************************************************************
+  * mt6370 operations
+@@ -363,23 +355,13 @@ static int mt6370_set_scenario(int scenario)
+ 	if (scenario & FLASHLIGHT_SCENARIO_CAMERA_MASK) {
+ 		if (!is_decrease_voltage) {
+ 			pr_info("Decrease voltage level.\n");
+-#if defined(CONFIG_MACH_MT6768) || defined(CONFIG_MACH_MT6781)
+-			charger_manager_enable_high_voltage_charging(
+-				flashlight_charger_consumer, false);
+-#else
+ 			mt6370_high_voltage_supply(0);
+-#endif
+ 			is_decrease_voltage = 1;
+ 		}
+ 	} else {
+ 		if (is_decrease_voltage) {
+ 			pr_info("Increase voltage level.\n");
+-#if defined(CONFIG_MACH_MT6768) || defined(CONFIG_MACH_MT6781)
+-			charger_manager_enable_high_voltage_charging(
+-				flashlight_charger_consumer, true);
+-#else
+ 			mt6370_high_voltage_supply(1);
+-#endif
+ 			is_decrease_voltage = 0;
+ 		}
+ 	}
+@@ -663,12 +645,7 @@ static int mt6370_release(void)
+ 	/* If camera NE, we need to enable pe by ourselves*/
+ 	if (fd_use_count == 0 && is_decrease_voltage) {
+ 		pr_info("Increase voltage level.\n");
+-#if defined(CONFIG_MACH_MT6768) || defined(CONFIG_MACH_MT6781)
+-		charger_manager_enable_high_voltage_charging(
+-			flashlight_charger_consumer, true);
+-#else
+ 		mt6370_high_voltage_supply(1);
+-#endif
+ 		is_decrease_voltage = 0;
+ 	}
+ 	mutex_unlock(&mt6370_mutex);
+@@ -854,15 +831,6 @@ static int mt6370_probe(struct platform_device *pdev)
+ 				MT6370_HW_TIMEOUT, MT6370_HW_TIMEOUT + 200) < 0)
+ 		pr_info("Failed to set strobe timeout.\n");
+ 
+-	/* get charger consumer manager */
+-#if defined(CONFIG_MACH_MT6768) || defined(CONFIG_MACH_MT6781)
+-	flashlight_charger_consumer = charger_manager_get_by_name(
+-			&flashlight_dev_ch1->dev, CHARGER_SUPPLY_NAME);
+-	if (!flashlight_charger_consumer) {
+-		pr_info("Failed to get charger manager.\n");
+-		return -EFAULT;
+-	}
+-#endif
+ 	/* register flashlight device */
+ 	if (pdata->channel_num) {
+ 		for (i = 0; i < pdata->channel_num; i++)
+diff --git a/drivers/misc/mediatek/flashlight/flashlights-o21-sgm3785-gpio.c b/drivers/misc/mediatek/flashlight/flashlights-o21-sgm3785-gpio.c
+deleted file mode 100644
+index 820ec9abc..000000000
+--- a/drivers/misc/mediatek/flashlight/flashlights-o21-sgm3785-gpio.c
++++ /dev/null
+@@ -1,816 +0,0 @@
+-/*
+- * Copyright (C) 2015 MediaTek Inc.
+- *
+- * This program is free software: you can redistribute it and/or modify
+- * it under the terms of the GNU General Public License version 2 as
+- * published by the Free Software Foundation.
+- *
+- * This program is distributed in the hope that it will be useful,
+- * but WITHOUT ANY WARRANTY; without even the implied warranty of
+- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+- * GNU General Public License for more details.
+- */
+-
+-#define pr_fmt(fmt) KBUILD_MODNAME ": %s: " fmt, __func__
+-
+-#include <linux/types.h>
+-#include <linux/init.h>
+-#include <linux/module.h>
+-#include <linux/device.h>
+-#include <linux/platform_device.h>
+-#include <linux/hrtimer.h>
+-#include <linux/ktime.h>
+-#include <linux/workqueue.h>
+-#include <linux/mutex.h>
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/07/22 start */
+-#include <linux/spinlock.h>
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/07/22 end */
+-#include <linux/of.h>
+-#include <linux/list.h>
+-#include <linux/delay.h>
+-#include <linux/pinctrl/consumer.h>
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/25 start */
+-#include <linux/of_gpio.h>
+-#include <linux/gpio.h>
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/25 end */
+-
+-#include "flashlight-core.h"
+-#include "flashlight-dt.h"
+-
+-#include <mt-plat/mtk_pwm.h>
+-
+-/* define device tree */
+-#define O21_SGM3785_GPIO_DTNAME "mediatek,flashlights_sgm3785_gpio"
+-
+-/* Device name */
+-#define O21_SGM3785_GPIO_NAME "flashlights-o21-sgm3785-gpio"
+-
+-#define O21_LEVEL_DEFAULT  8
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/16 start */
+-#define O21_LEVEL_MAX      31
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/16 end */
+-
+-/* define mutex and work queue */
+-/* hs04 code for  P220826-01362 by chenjun at 2022/08/30 start */
+-static DEFINE_MUTEX(o21_sgm3785_gpio_mutex);
+-static DEFINE_MUTEX(o21_sgm3785_pinctrl_mutex);
+-static struct work_struct o21_sgm3785_gpio_work;
+-unsigned int o21_current_level;
+-/* hs04 code for  P220826-01362 by chenjun at 2022/08/30 end */
+-
+-/* define pinctrl */
+-typedef enum{
+-    O21_SGM3785_ENM_GPIO_MODE,
+-    O21_SGM3785_ENM_PWM_MODE,
+-    O21_SGM3785_ENF_GPIO_MODE,
+-    O21_SGM3785_ENF_PWM__MODE,
+-}O21_PinType;
+-
+-
+-typedef enum {
+-    O21_MODE_SHUTOFF = 0,
+-    O21_MODE_TORCH,
+-    O21_MODE_PREFLASH,
+-    O21_MODE_FLASH,
+-    O21_MODE_MAX,
+-}o21_flashlight_mode_t;
+-
+-#define O21_SGM3785_GPIO_PINCTRL_PINSTATE_LOW 0
+-#define O21_SGM3785_GPIO_PINCTRL_PINSTATE_HIGH 1
+-
+-o21_flashlight_mode_t o21_flashlight_mode = 0;
+-
+-struct pinctrl *o21_sgm_gpio_pinctrl = NULL;
+-struct pinctrl_state *o21_sgm_gpio_default = NULL;
+-struct pinctrl_state *o21_sgm3785_enm_gpio_h = NULL;
+-struct pinctrl_state *o21_sgm3785_enm_gpio_l = NULL;
+-struct pinctrl_state *o21_sgm3785_enm_pwm_h = NULL;
+-struct pinctrl_state *o21_sgm3785_enm_pwm_l = NULL;
+-
+-struct pinctrl_state *o21_sgm3785_enf_gpio_h = NULL;
+-struct pinctrl_state *o21_sgm3785_enf_gpio_l = NULL;
+-
+-struct pwm_spec_config o21_flashlight_config = {
+-    .pwm_no = PWM_MIN,
+-    .mode = PWM_MODE_OLD,
+-    .clk_div = CLK_DIV32,//CLK_DIV16: 147.7kHz    CLK_DIV32: 73.8kHz
+-    .clk_src = PWM_CLK_OLD_MODE_BLOCK,
+-    .pmic_pad = false,
+-    .PWM_MODE_OLD_REGS.IDLE_VALUE = IDLE_FALSE,
+-    .PWM_MODE_OLD_REGS.GUARD_VALUE = GUARD_FALSE,
+-    .PWM_MODE_OLD_REGS.GDURATION = 0,
+-    .PWM_MODE_OLD_REGS.WAVE_NUM = 0,
+-    .PWM_MODE_OLD_REGS.DATA_WIDTH = O21_LEVEL_MAX,
+-    .PWM_MODE_OLD_REGS.THRESH = 5,
+-};
+-
+-/* define usage count */
+-static int o21_use_count;
+-
+-/* platform data */
+-struct o21_sgm3785_gpio_platform_data {
+-    int channel_num;
+-    struct flashlight_device_id *dev_id;
+-};
+-
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/07/22 start */
+-struct wakeup_source *o21_torch_suspend_lock = NULL;
+-struct mutex o21_torch_access_lock;
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/07/22 end */
+-
+-/******************************************************************************
+- * Pinctrl configuration
+- *****************************************************************************/
+-static int o21_sgm3785_gpio_pinctrl_init(struct platform_device *pdev)
+-{
+-    int ret = 0;
+-
+-    /* get pinctrl */
+-    o21_sgm_gpio_pinctrl = devm_pinctrl_get(&pdev->dev);
+-    if (IS_ERR(o21_sgm_gpio_pinctrl)) {
+-        pr_err("Failed to get flashlight pinctrl.\n");
+-        ret = PTR_ERR(o21_sgm_gpio_pinctrl);
+-        return ret;
+-    }
+-
+-// get enm gpio mode
+-    o21_sgm3785_enm_gpio_h = pinctrl_lookup_state(o21_sgm_gpio_pinctrl, "flashlight_enm_gpio_high");
+-    if (IS_ERR(o21_sgm3785_enm_gpio_h)) {
+-        //pr_err("Failed to init (%s)\n", O21_SGM3785_ENM_GPIO_MODE_HIGH);
+-        ret = PTR_ERR(o21_sgm3785_enm_gpio_h);
+-    }
+-
+-     o21_sgm3785_enm_gpio_l = pinctrl_lookup_state(o21_sgm_gpio_pinctrl, "flashlight_enm_gpio_low");
+-      if (IS_ERR(o21_sgm3785_enm_gpio_l)) {
+-        //pr_err("Failed to init (%s)\n", O21_SGM3785_ENM_GPIO_MODE_LOW);
+-        ret = PTR_ERR(o21_sgm3785_enm_gpio_l);
+-     }
+-
+-//get enm pwm mode
+-       o21_sgm3785_enm_pwm_h = pinctrl_lookup_state(o21_sgm_gpio_pinctrl, "flashlight_enm_pwm_high");
+-      if (IS_ERR(o21_sgm3785_enm_pwm_h)) {
+-        //pr_err("Failed to init (%s)\n", O21_SGM3785_ENM_PWM_MODE_HIGH);
+-        ret = PTR_ERR(o21_sgm3785_enm_pwm_h);
+-     }
+-
+-      o21_sgm3785_enm_pwm_l = pinctrl_lookup_state(o21_sgm_gpio_pinctrl, "flashlight_enm_pwm_low");
+-      if (IS_ERR(o21_sgm3785_enm_pwm_l)) {
+-        //pr_err("Failed to init (%s)\n", O21_SGM3785_ENM_PWM_MODE_LOW);
+-        ret = PTR_ERR(o21_sgm3785_enm_pwm_l);
+-     }
+-
+-//get enf gpio mode
+-    o21_sgm3785_enf_gpio_h = pinctrl_lookup_state(o21_sgm_gpio_pinctrl, "flashlight_enf_gpio_high");
+-    if (IS_ERR(o21_sgm3785_enf_gpio_h)) {
+-        //pr_err("Failed to init (%s)\n", O21_SGM3785_ENF_GPIO_MODE_HIGH);
+-        ret = PTR_ERR(o21_sgm3785_enf_gpio_h);
+-    }
+-
+-     o21_sgm3785_enf_gpio_l = pinctrl_lookup_state(o21_sgm_gpio_pinctrl, "flashlight_enf_gpio_low");
+-     if (IS_ERR(o21_sgm3785_enf_gpio_l)) {
+-        //pr_err("Failed to init (%s)\n", O21_SGM3785_ENF_GPIO_MODE_LOW);
+-        ret = PTR_ERR(o21_sgm3785_enf_gpio_l);
+-     }
+-
+-    return ret;
+-}
+-
+-/* hs04 code for  P220826-01362 by chenjun at 2022/08/30 start */
+-static int o21_sgm3785_gpio_pinctrl_set(int pinType, int state)
+-{
+-    int ret = 0;
+-
+-    if (IS_ERR(o21_sgm_gpio_pinctrl)) {
+-        pr_err("pinctrl is not available\n");
+-        return -1;
+-    }
+-
+-    switch (pinType) {
+-    case O21_SGM3785_ENM_GPIO_MODE:
+-        if (state == O21_SGM3785_GPIO_PINCTRL_PINSTATE_LOW &&
+-                !IS_ERR(o21_sgm3785_enm_gpio_l)) {
+-            mutex_lock(&o21_sgm3785_pinctrl_mutex);
+-            pinctrl_select_state(o21_sgm_gpio_pinctrl, o21_sgm3785_enm_gpio_l);
+-            mutex_unlock(&o21_sgm3785_pinctrl_mutex);
+-        }
+-        else if (state == O21_SGM3785_GPIO_PINCTRL_PINSTATE_HIGH &&
+-                !IS_ERR(o21_sgm3785_enm_gpio_h)) {
+-            mutex_lock(&o21_sgm3785_pinctrl_mutex);
+-            pinctrl_select_state(o21_sgm_gpio_pinctrl, o21_sgm3785_enm_gpio_h);
+-            mutex_unlock(&o21_sgm3785_pinctrl_mutex);
+-        }
+-        else
+-            pr_err("set err, pin(%d) state(%d)\n", pinType, state);
+-        break;
+-
+-    case O21_SGM3785_ENM_PWM_MODE:
+-        if (state == O21_SGM3785_GPIO_PINCTRL_PINSTATE_LOW &&
+-                !IS_ERR(o21_sgm3785_enm_pwm_l)) {
+-            mutex_lock(&o21_sgm3785_pinctrl_mutex);
+-            pinctrl_select_state(o21_sgm_gpio_pinctrl, o21_sgm3785_enm_pwm_l);
+-            mutex_unlock(&o21_sgm3785_pinctrl_mutex);
+-        }
+-        else if (state == O21_SGM3785_GPIO_PINCTRL_PINSTATE_HIGH &&
+-                !IS_ERR(o21_sgm3785_enm_pwm_h)) {
+-            mutex_lock(&o21_sgm3785_pinctrl_mutex);
+-            pinctrl_select_state(o21_sgm_gpio_pinctrl, o21_sgm3785_enm_pwm_h);
+-            mutex_unlock(&o21_sgm3785_pinctrl_mutex);
+-        }
+-        else
+-            pr_err("set err, pin(%d) state(%d)\n", pinType, state);
+-        break;
+-    case O21_SGM3785_ENF_GPIO_MODE:
+-        if (state == O21_SGM3785_GPIO_PINCTRL_PINSTATE_LOW &&
+-                !IS_ERR(o21_sgm3785_enf_gpio_l)) {
+-            mutex_lock(&o21_sgm3785_pinctrl_mutex);
+-            pinctrl_select_state(o21_sgm_gpio_pinctrl, o21_sgm3785_enf_gpio_l);
+-            mutex_unlock(&o21_sgm3785_pinctrl_mutex);
+-        }
+-        else if (state == O21_SGM3785_GPIO_PINCTRL_PINSTATE_HIGH &&
+-                !IS_ERR(o21_sgm3785_enf_gpio_h)) {
+-            mutex_lock(&o21_sgm3785_pinctrl_mutex);
+-            pinctrl_select_state(o21_sgm_gpio_pinctrl, o21_sgm3785_enf_gpio_h);
+-            mutex_unlock(&o21_sgm3785_pinctrl_mutex);
+-        }
+-        else
+-            pr_err("set err, pin(%d) state(%d)\n", pinType, state);
+-        break;
+-
+-    default:
+-        pr_err("set err, pin(%d) state(%d)\n", pinType, state);
+-        break;
+-    }
+-    pr_info("pin(%d) state(%d)\n", pinType, state);
+-
+-    return ret;
+-}
+-/* hs04 code for  P220826-01362 by chenjun at 2022/08/30 end */
+-
+-
+-/******************************************************************************
+- * o21_sgm3785_set_torch_mode
+- *****************************************************************************/
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/07/22 start */
+-/* HS03s code for DEVAL5625-1829 by chenjun at 2021/07/01 start */
+-static int o21_sgm3785_set_torch_mode(int level)
+-{
+-    int pinType = 0, state = 0;
+-    int ret;
+-    /* TODO: wrap enable function */
+-    pr_info("torch_mode enter \n");
+-
+-    if(NULL == o21_torch_suspend_lock){
+-        o21_torch_suspend_lock = wakeup_source_register(NULL, "Torch suspend wakelock");
+-        //spin_lock_init(&afc->afc_spin_lock);
+-        mutex_init(&o21_torch_access_lock);
+-
+-        mutex_lock(&o21_torch_access_lock);
+-        __pm_stay_awake(o21_torch_suspend_lock);
+-
+-        pr_info("torch wake_lock init and locked!");
+-    }else{
+-        pr_info("torch wake_lock already init and locked!");
+-    }
+-    pinType = O21_SGM3785_ENF_GPIO_MODE;
+-    state = O21_SGM3785_GPIO_PINCTRL_PINSTATE_LOW;
+-    ret = o21_sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    pinType = O21_SGM3785_ENM_GPIO_MODE;
+-    state = O21_SGM3785_GPIO_PINCTRL_PINSTATE_HIGH;
+-    ret = o21_sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    mdelay(5);
+-
+-    //pwm mode can not work when system suspend
+-    pinType = O21_SGM3785_ENM_PWM_MODE;
+-    state = O21_SGM3785_GPIO_PINCTRL_PINSTATE_HIGH;
+-    ret = o21_sgm3785_gpio_pinctrl_set(pinType, state);
+-    o21_flashlight_config.PWM_MODE_OLD_REGS.THRESH = level * 5;
+-    ret = pwm_set_spec_config(&o21_flashlight_config);
+-
+-    return ret;
+-}
+-/* HS03s code for DEVAL5625-1829 by chenjun at 2021/07/22 end */
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/16 end */
+-
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/25 start */
+-/******************************************************************************
+- * o21_sgm3785_set_preflash_mode
+- *****************************************************************************/
+-/* flashlight enable function */
+-static int o21_sgm3785_set_preflash_mode(int level)
+-{
+-    int pinType = 0, state = 0;
+-    int ret;
+-    /* TODO: wrap enable function */
+-    pr_info("preflash_mode enter \n");
+-
+-    pinType = O21_SGM3785_ENF_GPIO_MODE;
+-    state = O21_SGM3785_GPIO_PINCTRL_PINSTATE_LOW;
+-    ret = o21_sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    pinType = O21_SGM3785_ENM_GPIO_MODE;
+-    state = O21_SGM3785_GPIO_PINCTRL_PINSTATE_HIGH;
+-    ret = o21_sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    mdelay(5);
+-
+-    //pwm mode can not work when system suspend
+-    pinType = O21_SGM3785_ENM_PWM_MODE;
+-    state = O21_SGM3785_GPIO_PINCTRL_PINSTATE_HIGH;
+-    ret = o21_sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    o21_flashlight_config.PWM_MODE_OLD_REGS.THRESH = 29;
+-    ret = pwm_set_spec_config(&o21_flashlight_config);
+-
+-    return ret;
+-}
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/25 end */
+-
+-/******************************************************************************
+- * o21_sgm3785_set_flash_mode
+- *****************************************************************************/
+-/* flashlight enable function */
+-static int o21_sgm3785_set_flash_mode(int level)
+-{
+-    int pinType = 0, state = 0;
+-        int ret;
+-    /* TODO: wrap enable function */
+-    pr_info("o21_sgm3785 flash_mode enter set\n");
+-
+-    pinType = O21_SGM3785_ENM_PWM_MODE;
+-    state = O21_SGM3785_GPIO_PINCTRL_PINSTATE_HIGH;
+-    ret = o21_sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    o21_flashlight_config.PWM_MODE_OLD_REGS.THRESH = level;
+-    ret = pwm_set_spec_config(&o21_flashlight_config);
+-   // mdelay(2);
+-
+-    pinType = O21_SGM3785_ENF_GPIO_MODE;
+-    state = O21_SGM3785_GPIO_PINCTRL_PINSTATE_HIGH;
+-    ret = o21_sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    //mdelay(5);
+-
+-    return ret;
+-}
+-
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/16 start */
+-/* set flashlight level */
+-static void o21_sgm3785_gpio_set_level(int level)
+-{
+-   // int pinType = 0, state = 0;
+-    /* TODO: wrap set level function */
+-    pr_info("[flashlight] level = %d",level);
+-
+-    if (level > O21_LEVEL_MAX) {
+-        level = O21_LEVEL_MAX;
+-    }
+-    o21_current_level = level;
+-}
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/16 end */
+-
+-
+-/* HS03s code for DEVAL5625-1829 by chenjun at 2021/07/22 start */
+-/* flashlight disable function */
+-static int o21_sgm3785_set_shutoff(void)
+-{
+-    int pinType = 0, state = 0;
+-    int ret = 0;
+-    /* TODO: wrap disable function */
+-    pr_info("[flashlight] o21_sgm3785_set_shutoff enter\n");
+-
+-    if(NULL != o21_torch_suspend_lock){
+-        __pm_relax(o21_torch_suspend_lock);
+-        mutex_unlock(&o21_torch_access_lock);
+-        o21_torch_suspend_lock = NULL;
+-        pr_info("torch wake_lock relax!");
+-    }else{
+-        pr_info("torch wake_lock already relax!");
+-    }
+-
+-    pinType = O21_SGM3785_ENM_GPIO_MODE;
+-    state = O21_SGM3785_GPIO_PINCTRL_PINSTATE_LOW;
+-    ret = o21_sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    pinType = O21_SGM3785_ENF_GPIO_MODE;
+-    state = O21_SGM3785_GPIO_PINCTRL_PINSTATE_LOW;
+-    ret = o21_sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    o21_flashlight_mode = O21_MODE_SHUTOFF;
+-
+-    return ret;
+-}
+-/* HS03s code for DEVAL5625-1829 by chenjun at 2021/07/22 end */
+-
+-/* flashlight init */
+-static int o21_sgm3785_gpio_init(void)
+-{
+-    /* TODO: wrap init function */
+-    o21_sgm3785_set_shutoff();
+-    return 0;
+-}
+-
+-/* flashlight uninit */
+-static int o21_sgm3785_gpio_uninit(void)
+-{
+-    /* TODO: wrap uninit function */
+-    //o21_sgm3785_set_shutoff();
+-    return 0;
+-}
+-
+-/******************************************************************************
+- * Timer and work queue
+- *****************************************************************************/
+-static struct hrtimer o21_sgm3785_gpio_timer;
+-static unsigned int o21_sgm3785_gpio_timeout_ms;
+-
+-
+-static void o21_sgm3785_gpio_work_disable(struct work_struct *data)
+-{
+-    pr_debug("work queue callback\n");
+-    o21_sgm3785_set_shutoff();
+-}
+-
+-static enum hrtimer_restart o21_sgm3785_gpio_timer_func(struct hrtimer *timer)
+-{
+-    schedule_work(&o21_sgm3785_gpio_work);
+-    return HRTIMER_NORESTART;
+-}
+-
+-
+-/******************************************************************************
+- * Flashlight operations
+- *****************************************************************************/
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/25 start */
+-static int o21_sgm3785_gpio_ioctl(unsigned int cmd, unsigned long arg)
+-{
+-    struct flashlight_dev_arg *fl_arg;
+-    int channel;
+-    ktime_t ktime;
+-    unsigned int s;
+-    unsigned int ns;
+-
+-    fl_arg = (struct flashlight_dev_arg *)arg;
+-    channel = fl_arg->channel;
+-
+-    pr_info("cmd = %d,arg = %d\n",_IOC_NR(cmd),(int)fl_arg->arg);
+-    switch (cmd) {
+-    case FLASH_IOC_SET_TIME_OUT_TIME_MS:  //100
+-        o21_sgm3785_gpio_timeout_ms = fl_arg->arg;
+-        break;
+-    case FLASH_IOC_SET_DUTY:  //110
+-        o21_sgm3785_gpio_set_level(fl_arg->arg);
+-        break;
+-    case FLASH_IOC_GET_PRE_ON_TIME_MS: //130
+-        o21_sgm3785_gpio_timeout_ms = fl_arg->arg;
+-        break;
+-    case FLASH_IOC_GET_PRE_ON_TIME_MS_DUTY: //131
+-        o21_sgm3785_gpio_set_level(fl_arg->arg);
+-        break;
+-    case FLASH_IOC_PRE_ON:   //125  flash
+-        o21_flashlight_mode = O21_MODE_FLASH;
+-        break;
+-    case FLASH_IOC_SET_SCENARIO :  //215
+-        o21_flashlight_mode = O21_MODE_TORCH;
+-        break;
+-    case FLASH_IOC_IS_CHARGER_READY:  //210 preflash
+-        o21_flashlight_mode = O21_MODE_PREFLASH;
+-        break;
+-    case FLASH_IOC_SET_ONOFF:              //115
+-        pr_info("timeout_ms = %d, o21_current_level = %d, o21_flashlight_mode= %d\n",
+-                o21_sgm3785_gpio_timeout_ms,o21_current_level,o21_flashlight_mode);
+-        if (fl_arg->arg == 1) {
+-            switch(o21_flashlight_mode) {
+-                case O21_MODE_FLASH: {
+-                    if (o21_sgm3785_gpio_timeout_ms == 0) {
+-                        o21_sgm3785_gpio_timeout_ms = 100;
+-                    }
+-                    s = o21_sgm3785_gpio_timeout_ms / 1000;
+-                    ns = o21_sgm3785_gpio_timeout_ms % 1000 * 1000000;
+-                    ktime = ktime_set(s, ns);
+-                    hrtimer_start(&o21_sgm3785_gpio_timer, ktime,
+-                            HRTIMER_MODE_REL);
+-
+-                    o21_sgm3785_set_flash_mode(o21_current_level);
+-                }
+-                    break;
+-                /* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/16 start */
+-                case O21_MODE_PREFLASH:
+-                    o21_sgm3785_set_preflash_mode(o21_current_level);
+-                    break;
+-                /* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/16 end */
+-                case O21_MODE_SHUTOFF:
+-                case O21_MODE_TORCH:
+-                    o21_sgm3785_set_torch_mode(o21_current_level);
+-                    break;
+-                default:
+-                    break;
+-            }
+-        }
+-        else {
+-            pr_info("fl_arg->arg == %d",fl_arg->arg);
+-            o21_sgm3785_set_shutoff();
+-            hrtimer_cancel(&o21_sgm3785_gpio_timer);
+-        }
+-        break;
+-    case FLASH_IOC_GET_HW_FAULT2:
+-        break;
+-    default:
+-        pr_info("No such command and arg(%d): (%d, %d)\n",
+-                channel, _IOC_NR(cmd), (int)fl_arg->arg);
+-        return -ENOTTY;
+-    }
+-
+-    return 0;
+-}
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/25 end */
+-
+-static int o21_sgm3785_gpio_open(void)
+-{
+-    /* Move to set driver for saving power */
+-    return 0;
+-}
+-
+-static int o21_sgm3785_gpio_release(void)
+-{
+-    /* Move to set driver for saving power */
+-    return 0;
+-}
+-
+-static int o21_sgm3785_gpio_set_driver(int set)
+-{
+-    int ret = 0;
+-    /* set chip and usage count */
+-    pr_info("o21_sgm3785_gpio_set_driver enter \n");
+-    mutex_lock(&o21_sgm3785_gpio_mutex);
+-    if (set) {
+-        if (!o21_use_count)
+-            ret = o21_sgm3785_gpio_init();
+-        o21_use_count++;
+-        pr_debug("Set driver: %d\n", o21_use_count);
+-    } else {
+-        o21_use_count--;
+-        if (!o21_use_count)
+-            ret = o21_sgm3785_gpio_uninit();
+-        if (o21_use_count < 0)
+-            o21_use_count = 0;
+-        pr_debug("Unset driver: %d\n", o21_use_count);
+-    }
+-    mutex_unlock(&o21_sgm3785_gpio_mutex);
+-
+-    return ret;
+-}
+-
+-static ssize_t o21_sgm3785_gpio_strobe_store(struct flashlight_arg arg)
+-{
+-    pr_info("o21_sgm3785_gpio_strobe_store enter \n");
+-    o21_sgm3785_gpio_set_driver(1);
+-    o21_sgm3785_gpio_set_level(arg.level);
+-    o21_sgm3785_gpio_timeout_ms = 0;
+-    o21_sgm3785_set_torch_mode(0);
+-    msleep(arg.dur);
+-    o21_sgm3785_set_shutoff();
+-    o21_sgm3785_gpio_set_driver(0);
+-
+-    return 0;
+-}
+-
+-static struct flashlight_operations o21_sgm3785_gpio_ops = {
+-    o21_sgm3785_gpio_open,
+-    o21_sgm3785_gpio_release,
+-    o21_sgm3785_gpio_ioctl,
+-    o21_sgm3785_gpio_strobe_store,
+-    o21_sgm3785_gpio_set_driver
+-};
+-
+-
+-/******************************************************************************
+- * Platform device and driver
+- *****************************************************************************/
+-static int o21_sgm3785_gpio_chip_init(void)
+-{
+-    /* NOTE: Chip initialication move to "set driver" for power saving.
+-     * o21_sgm3785_gpio_init();
+-     */
+-
+-    return 0;
+-}
+-
+-static int o21_sgm3785_gpio_parse_dt(struct device *dev,
+-        struct o21_sgm3785_gpio_platform_data *pdata)
+-{
+-    struct device_node *np, *cnp;
+-    u32 decouple = 0;
+-    int i = 0;
+-
+-    if (!dev || !dev->of_node || !pdata)
+-        return -ENODEV;
+-
+-    cnp = NULL;
+-    np = dev->of_node;
+-
+-    pdata->channel_num = of_get_child_count(np);
+-    if (!pdata->channel_num) {
+-        pr_info("Parse no dt, node.\n");
+-        return 0;
+-    }
+-    pr_info("Channel number(%d).\n", pdata->channel_num);
+-
+-    if (of_property_read_u32(np, "decouple", &decouple))
+-        pr_info("Parse no dt, decouple.\n");
+-
+-    pdata->dev_id = devm_kzalloc(dev,
+-            pdata->channel_num *
+-            sizeof(struct flashlight_device_id),
+-            GFP_KERNEL);
+-    if (!pdata->dev_id)
+-        return -ENOMEM;
+-
+-    for_each_child_of_node(np, cnp) {
+-        if (of_property_read_u32(cnp, "type", &pdata->dev_id[i].type))
+-            goto err_node_put;
+-        if (of_property_read_u32(cnp, "ct", &pdata->dev_id[i].ct))
+-            goto err_node_put;
+-        if (of_property_read_u32(cnp, "part", &pdata->dev_id[i].part))
+-            goto err_node_put;
+-        snprintf(pdata->dev_id[i].name, FLASHLIGHT_NAME_SIZE,
+-                O21_SGM3785_GPIO_NAME);
+-        pdata->dev_id[i].channel = i;
+-        pdata->dev_id[i].decouple = decouple;
+-
+-        pr_info("Parse dt (type,ct,part,name,channel,decouple)=(%d,%d,%d,%s,%d,%d).\n",
+-                pdata->dev_id[i].type, pdata->dev_id[i].ct,
+-                pdata->dev_id[i].part, pdata->dev_id[i].name,
+-                pdata->dev_id[i].channel,
+-                pdata->dev_id[i].decouple);
+-        i++;
+-    }
+-
+-    return 0;
+-
+-err_node_put:
+-    of_node_put(cnp);
+-    return -EINVAL;
+-}
+-
+-static int o21_sgm3785_gpio_probe(struct platform_device *pdev)
+-{
+-    struct o21_sgm3785_gpio_platform_data *pdata = dev_get_platdata(&pdev->dev);
+-    int err;
+-    int i;
+-
+-    pr_info("Probe start.\n");
+-
+-    /* init pinctrl */
+-    if (o21_sgm3785_gpio_pinctrl_init(pdev)) {
+-        pr_debug("Failed to init pinctrl.\n");
+-        err = -EFAULT;
+-        goto err;
+-    }
+-
+-    /* init platform data */
+-    if (!pdata) {
+-        pdata = devm_kzalloc(&pdev->dev, sizeof(*pdata), GFP_KERNEL);
+-        if (!pdata) {
+-            err = -ENOMEM;
+-            goto err;
+-        }
+-        pdev->dev.platform_data = pdata;
+-        err = o21_sgm3785_gpio_parse_dt(&pdev->dev, pdata);
+-        if (err)
+-            goto err;
+-    }
+-
+-    /* init work queue */
+-    INIT_WORK(&o21_sgm3785_gpio_work, o21_sgm3785_gpio_work_disable);
+-
+-    /* init timer */
+-    hrtimer_init(&o21_sgm3785_gpio_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+-    o21_sgm3785_gpio_timer.function = o21_sgm3785_gpio_timer_func;
+-    o21_sgm3785_gpio_timeout_ms = 100;
+-
+-    /* init chip hw */
+-    o21_sgm3785_gpio_chip_init();
+-
+-    /* clear usage count */
+-    o21_use_count = 0;
+-
+-    /* register flashlight device */
+-    if (pdata->channel_num) {
+-        for (i = 0; i < pdata->channel_num; i++)
+-            if (flashlight_dev_register_by_device_id(
+-                        &pdata->dev_id[i],
+-                        &o21_sgm3785_gpio_ops)) {
+-                err = -EFAULT;
+-                goto err;
+-            }
+-    } else {
+-        if (flashlight_dev_register(O21_SGM3785_GPIO_NAME, &o21_sgm3785_gpio_ops)) {
+-            err = -EFAULT;
+-            goto err;
+-        }
+-    }
+-
+-    pr_info("Probe done.\n");
+-
+-    return 0;
+-err:
+-    return err;
+-}
+-
+-static int o21_sgm3785_gpio_remove(struct platform_device *pdev)
+-{
+-    struct o21_sgm3785_gpio_platform_data *pdata = dev_get_platdata(&pdev->dev);
+-    int i;
+-
+-    pr_debug("Remove start.\n");
+-
+-    pdev->dev.platform_data = NULL;
+-
+-    /* unregister flashlight device */
+-    if (pdata && pdata->channel_num)
+-        for (i = 0; i < pdata->channel_num; i++)
+-            flashlight_dev_unregister_by_device_id(
+-                    &pdata->dev_id[i]);
+-    else
+-        flashlight_dev_unregister(O21_SGM3785_GPIO_NAME);
+-
+-    /* flush work queue */
+-    flush_work(&o21_sgm3785_gpio_work);
+-
+-    pr_debug("Remove done.\n");
+-
+-    return 0;
+-}
+-
+-#ifdef CONFIG_OF
+-static const struct of_device_id o21_sgm3785_gpio_of_match[] = {
+-    {.compatible = O21_SGM3785_GPIO_DTNAME},
+-    {},
+-};
+-MODULE_DEVICE_TABLE(of, o21_sgm3785_gpio_of_match);
+-#else
+-static struct platform_device o21_sgm3785_gpio_platform_device[] = {
+-    {
+-        .name = O21_SGM3785_GPIO_NAME,
+-        .id = 0,
+-        .dev = {}
+-    },
+-    {}
+-};
+-MODULE_DEVICE_TABLE(platform, o21_sgm3785_gpio_platform_device);
+-#endif
+-
+-static struct platform_driver o21_sgm3785_gpio_platform_driver = {
+-    .probe = o21_sgm3785_gpio_probe,
+-    .remove = o21_sgm3785_gpio_remove,
+-    .driver = {
+-        .name = O21_SGM3785_GPIO_NAME,
+-        .owner = THIS_MODULE,
+-#ifdef CONFIG_OF
+-        .of_match_table = o21_sgm3785_gpio_of_match,
+-#endif
+-    },
+-};
+-
+-static int __init flashlight_o21_sgm3785_gpio_init(void)
+-{
+-    int ret;
+-
+-    pr_debug("Init start.\n");
+-
+-#ifndef CONFIG_OF
+-    ret = platform_device_register(&o21_sgm3785_gpio_platform_device);
+-    if (ret) {
+-        pr_err("Failed to register platform device\n");
+-        return ret;
+-    }
+-#endif
+-
+-    ret = platform_driver_register(&o21_sgm3785_gpio_platform_driver);
+-    if (ret) {
+-        pr_err("Failed to register platform driver\n");
+-        return ret;
+-    }
+-
+-    pr_debug("Init done.\n");
+-
+-    return 0;
+-}
+-
+-static void __exit flashlight_o21_sgm3785_gpio_exit(void)
+-{
+-    pr_debug("Exit start.\n");
+-
+-    platform_driver_unregister(&o21_sgm3785_gpio_platform_driver);
+-
+-    pr_debug("Exit done.\n");
+-}
+-
+-module_init(flashlight_o21_sgm3785_gpio_init);
+-module_exit(flashlight_o21_sgm3785_gpio_exit);
+-
+-MODULE_LICENSE("GPL");
+-MODULE_AUTHOR("Focus.li <lisizhou@huaqin.com>");
+-MODULE_DESCRIPTION("HQ O21_SGM3785 GPIO Driver");
+\ No newline at end of file
+diff --git a/drivers/misc/mediatek/flashlight/flashlights-sgm3785-gpio-hq.c b/drivers/misc/mediatek/flashlight/flashlights-sgm3785-gpio-hq.c
+deleted file mode 100644
+index 63b17f207..000000000
+--- a/drivers/misc/mediatek/flashlight/flashlights-sgm3785-gpio-hq.c
++++ /dev/null
+@@ -1,801 +0,0 @@
+-/*
+- * Copyright (C) 2015 MediaTek Inc.
+- *
+- * This program is free software: you can redistribute it and/or modify
+- * it under the terms of the GNU General Public License version 2 as
+- * published by the Free Software Foundation.
+- *
+- * This program is distributed in the hope that it will be useful,
+- * but WITHOUT ANY WARRANTY; without even the implied warranty of
+- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+- * GNU General Public License for more details.
+- */
+-
+-#define pr_fmt(fmt) KBUILD_MODNAME ": %s: " fmt, __func__
+-
+-#include <linux/types.h>
+-#include <linux/init.h>
+-#include <linux/module.h>
+-#include <linux/device.h>
+-#include <linux/platform_device.h>
+-#include <linux/hrtimer.h>
+-#include <linux/ktime.h>
+-#include <linux/workqueue.h>
+-#include <linux/mutex.h>
+-#include <linux/spinlock.h>
+-#include <linux/of.h>
+-#include <linux/list.h>
+-#include <linux/delay.h>
+-#include <linux/pinctrl/consumer.h>
+-#include <linux/of_gpio.h>
+-#include <linux/gpio.h>
+-
+-#include "flashlight-core.h"
+-#include "flashlight-dt.h"
+-
+-#include <mt-plat/mtk_pwm.h>
+-/*hs14 code for AL6528ADEU-2059 by pengxutao at 2022-11-11 start*/
+-#define HQ_TORCH_LEVEL_ONE   1
+-#define HQ_TORCH_LEVEL_THREE   3
+-#define HQ_TORCH_LEVEL_FOUR   4
+-#define HQ_TORCH_LEVEL_FIVE   5
+-/*hs14 code for AL6528ADEU-2059 by pengxutao at 2022-11-11 end*/
+-/* define device tree */
+-#define SGM3785_GPIO_DTNAME "mediatek,flashlights_sgm3785_gpio"
+-
+-/* Device name */
+-#define SGM3785_GPIO_NAME "flashlights-sgm3785-gpio"
+-
+-#define LEVEL_DEFAULT  8
+-#define LEVEL_MAX      31
+-
+-/* define mutex and work queue */
+-static DEFINE_MUTEX(sgm3785_gpio_mutex);
+-static DEFINE_MUTEX(sgm3785_pinctrl_mutex);
+-static struct work_struct sgm3785_gpio_work;
+-unsigned int current_level;
+-
+-/* define pinctrl */
+-typedef enum{
+-    SGM3785_ENM_GPIO_MODE,
+-    SGM3785_ENM_PWM_MODE,
+-    SGM3785_ENF_GPIO_MODE,
+-    SGM3785_ENF_PWM__MODE,
+-}PinType;
+-
+-
+-typedef enum {
+-    MODE_SHUTOFF = 0,
+-    MODE_TORCH,
+-    MODE_PREFLASH,
+-    MODE_FLASH,
+-    MODE_MAX,
+-}flashlight_mode_t;
+-
+-#define SGM3785_GPIO_PINCTRL_PINSTATE_LOW 0
+-#define SGM3785_GPIO_PINCTRL_PINSTATE_HIGH 1
+-
+-flashlight_mode_t flashlight_mode = 0;
+-
+-struct pinctrl *sgm_gpio_pinctrl = NULL;
+-struct pinctrl_state *sgm_gpio_default = NULL;
+-struct pinctrl_state *sgm3785_enm_gpio_h = NULL;
+-struct pinctrl_state *sgm3785_enm_gpio_l = NULL;
+-struct pinctrl_state *sgm3785_enm_pwm_h = NULL;
+-struct pinctrl_state *sgm3785_enm_pwm_l = NULL;
+-
+-struct pinctrl_state *sgm3785_enf_gpio_h = NULL;
+-struct pinctrl_state *sgm3785_enf_gpio_l = NULL;
+-
+-struct pwm_spec_config flashlight_config = {
+-    .pwm_no = PWM_MIN,
+-    .mode = PWM_MODE_OLD,
+-    .clk_div = CLK_DIV32,//CLK_DIV16: 147.7kHz    CLK_DIV32: 73.8kHz
+-    .clk_src = PWM_CLK_OLD_MODE_BLOCK,
+-    .pmic_pad = false,
+-    .PWM_MODE_OLD_REGS.IDLE_VALUE = IDLE_FALSE,
+-    .PWM_MODE_OLD_REGS.GUARD_VALUE = GUARD_FALSE,
+-    .PWM_MODE_OLD_REGS.GDURATION = 0,
+-    .PWM_MODE_OLD_REGS.WAVE_NUM = 0,
+-    .PWM_MODE_OLD_REGS.DATA_WIDTH = LEVEL_MAX,
+-    .PWM_MODE_OLD_REGS.THRESH = 5,
+-};
+-
+-/* define usage count */
+-static int use_count;
+-
+-/* platform data */
+-struct sgm3785_gpio_platform_data {
+-    int channel_num;
+-    struct flashlight_device_id *dev_id;
+-};
+-
+-struct wakeup_source *torch_suspend_lock = NULL;
+-struct mutex torch_access_lock;
+-
+-/******************************************************************************
+- * Pinctrl configuration
+- *****************************************************************************/
+-static int sgm3785_gpio_pinctrl_init(struct platform_device *pdev)
+-{
+-    int ret = 0;
+-
+-    /* get pinctrl */
+-    sgm_gpio_pinctrl = devm_pinctrl_get(&pdev->dev);
+-    if (IS_ERR(sgm_gpio_pinctrl)) {
+-        pr_err("Failed to get flashlight pinctrl.\n");
+-        ret = PTR_ERR(sgm_gpio_pinctrl);
+-        return ret;
+-    }
+-
+-// get enm gpio mode
+-    sgm3785_enm_gpio_h = pinctrl_lookup_state(sgm_gpio_pinctrl, "flashlight_enm_gpio_high");
+-    if (IS_ERR(sgm3785_enm_gpio_h)) {
+-        //pr_err("Failed to init (%s)\n", SGM3785_ENM_GPIO_MODE_HIGH);
+-        ret = PTR_ERR(sgm3785_enm_gpio_h);
+-    }
+-
+-     sgm3785_enm_gpio_l = pinctrl_lookup_state(sgm_gpio_pinctrl, "flashlight_enm_gpio_low");
+-      if (IS_ERR(sgm3785_enm_gpio_l)) {
+-        //pr_err("Failed to init (%s)\n", SGM3785_ENM_GPIO_MODE_LOW);
+-        ret = PTR_ERR(sgm3785_enm_gpio_l);
+-     }
+-
+-//get enm pwm mode
+-       sgm3785_enm_pwm_h = pinctrl_lookup_state(sgm_gpio_pinctrl, "flashlight_enm_pwm_high");
+-      if (IS_ERR(sgm3785_enm_pwm_h)) {
+-        //pr_err("Failed to init (%s)\n", SGM3785_ENM_PWM_MODE_HIGH);
+-        ret = PTR_ERR(sgm3785_enm_pwm_h);
+-     }
+-
+-      sgm3785_enm_pwm_l = pinctrl_lookup_state(sgm_gpio_pinctrl, "flashlight_enm_pwm_low");
+-      if (IS_ERR(sgm3785_enm_pwm_l)) {
+-        //pr_err("Failed to init (%s)\n", SGM3785_ENM_PWM_MODE_LOW);
+-        ret = PTR_ERR(sgm3785_enm_pwm_l);
+-     }
+-
+-//get enf gpio mode
+-    sgm3785_enf_gpio_h = pinctrl_lookup_state(sgm_gpio_pinctrl, "flashlight_enf_gpio_high");
+-    if (IS_ERR(sgm3785_enf_gpio_h)) {
+-        //pr_err("Failed to init (%s)\n", SGM3785_ENF_GPIO_MODE_HIGH);
+-        ret = PTR_ERR(sgm3785_enf_gpio_h);
+-    }
+-
+-     sgm3785_enf_gpio_l = pinctrl_lookup_state(sgm_gpio_pinctrl, "flashlight_enf_gpio_low");
+-     if (IS_ERR(sgm3785_enf_gpio_l)) {
+-        //pr_err("Failed to init (%s)\n", SGM3785_ENF_GPIO_MODE_LOW);
+-        ret = PTR_ERR(sgm3785_enf_gpio_l);
+-     }
+-
+-    return ret;
+-}
+-
+-static int sgm3785_gpio_pinctrl_set(int pinType, int state)
+-{
+-    int ret = 0;
+-
+-    if (IS_ERR(sgm_gpio_pinctrl)) {
+-        pr_err("pinctrl is not available\n");
+-        return -1;
+-    }
+-
+-    switch (pinType) {
+-    case SGM3785_ENM_GPIO_MODE:
+-        if (state == SGM3785_GPIO_PINCTRL_PINSTATE_LOW &&
+-                !IS_ERR(sgm3785_enm_gpio_l)) {
+-            mutex_lock(&sgm3785_pinctrl_mutex);
+-            pinctrl_select_state(sgm_gpio_pinctrl, sgm3785_enm_gpio_l);
+-            mutex_unlock(&sgm3785_pinctrl_mutex);
+-        }
+-        else if (state == SGM3785_GPIO_PINCTRL_PINSTATE_HIGH &&
+-                !IS_ERR(sgm3785_enm_gpio_h)) {
+-            mutex_lock(&sgm3785_pinctrl_mutex);
+-            pinctrl_select_state(sgm_gpio_pinctrl, sgm3785_enm_gpio_h);
+-            mutex_unlock(&sgm3785_pinctrl_mutex);
+-        }
+-        else
+-            pr_err("set err, pin(%d) state(%d)\n", pinType, state);
+-        break;
+-
+-    case SGM3785_ENM_PWM_MODE:
+-        if (state == SGM3785_GPIO_PINCTRL_PINSTATE_LOW &&
+-                !IS_ERR(sgm3785_enm_pwm_l)) {
+-            mutex_lock(&sgm3785_pinctrl_mutex);
+-            pinctrl_select_state(sgm_gpio_pinctrl, sgm3785_enm_pwm_l);
+-            mutex_unlock(&sgm3785_pinctrl_mutex);
+-        }
+-        else if (state == SGM3785_GPIO_PINCTRL_PINSTATE_HIGH &&
+-                !IS_ERR(sgm3785_enm_pwm_h)) {
+-            mutex_lock(&sgm3785_pinctrl_mutex);
+-            pinctrl_select_state(sgm_gpio_pinctrl, sgm3785_enm_pwm_h);
+-            mutex_unlock(&sgm3785_pinctrl_mutex);
+-        }
+-        else
+-            pr_err("set err, pin(%d) state(%d)\n", pinType, state);
+-        break;
+-    case SGM3785_ENF_GPIO_MODE:
+-        if (state == SGM3785_GPIO_PINCTRL_PINSTATE_LOW &&
+-                !IS_ERR(sgm3785_enf_gpio_l)) {
+-            mutex_lock(&sgm3785_pinctrl_mutex);
+-            pinctrl_select_state(sgm_gpio_pinctrl, sgm3785_enf_gpio_l);
+-            mutex_unlock(&sgm3785_pinctrl_mutex);
+-        }
+-        else if (state == SGM3785_GPIO_PINCTRL_PINSTATE_HIGH &&
+-                !IS_ERR(sgm3785_enf_gpio_h)) {
+-            mutex_lock(&sgm3785_pinctrl_mutex);
+-            pinctrl_select_state(sgm_gpio_pinctrl, sgm3785_enf_gpio_h);
+-            mutex_unlock(&sgm3785_pinctrl_mutex);
+-        }
+-        else
+-            pr_err("set err, pin(%d) state(%d)\n", pinType, state);
+-        break;
+-
+-    default:
+-        pr_err("set err, pin(%d) state(%d)\n", pinType, state);
+-        break;
+-    }
+-    pr_info("pin(%d) state(%d)\n", pinType, state);
+-
+-    return ret;
+-}
+-
+-
+-/******************************************************************************
+- * sgm3785_set_torch_mode
+- *****************************************************************************/
+-/*hs14 code for AL6528ADEU-2059 by pengxutao at 2022-11-11 start*/
+-static int sgm3785_set_torch_mode(int level)
+-{
+-    int pinType = 0, state = 0;
+-    int ret;
+-    /* TODO: wrap enable function */
+-    pr_info("torch_mode enter \n");
+-
+-    if(NULL == torch_suspend_lock){
+-        torch_suspend_lock = wakeup_source_register(NULL, "Torch suspend wakelock");
+-        //spin_lock_init(&afc->afc_spin_lock);
+-        mutex_init(&torch_access_lock);
+-
+-        mutex_lock(&torch_access_lock);
+-        __pm_stay_awake(torch_suspend_lock);
+-
+-        pr_info("torch wake_lock init and locked!");
+-    }else{
+-        pr_info("torch wake_lock already init and locked!");
+-    }
+-    pinType = SGM3785_ENF_GPIO_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_LOW;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    pinType = SGM3785_ENM_GPIO_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_HIGH;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    mdelay(5);
+-
+-    //pwm mode can not work when system suspend
+-    pinType = SGM3785_ENM_PWM_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_HIGH;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-    if (level == HQ_TORCH_LEVEL_THREE){
+-        flashlight_config.PWM_MODE_OLD_REGS.THRESH = level * HQ_TORCH_LEVEL_FOUR + HQ_TORCH_LEVEL_ONE;
+-    }else{
+-        flashlight_config.PWM_MODE_OLD_REGS.THRESH = level * HQ_TORCH_LEVEL_FIVE;
+-    }
+-    ret = pwm_set_spec_config(&flashlight_config);
+-
+-    return ret;
+-}
+-/*hs14 code for AL6528ADEU-2059 by pengxutao at 2022-11-11 end*/
+-/******************************************************************************
+- * sgm3785_set_preflash_mode
+- *****************************************************************************/
+-/* flashlight enable function */
+-static int sgm3785_set_preflash_mode(int level)
+-{
+-    int pinType = 0, state = 0;
+-    int ret;
+-    /* TODO: wrap enable function */
+-    pr_info("preflash_mode enter \n");
+-
+-    pinType = SGM3785_ENF_GPIO_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_LOW;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    pinType = SGM3785_ENM_GPIO_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_HIGH;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    mdelay(5);
+-
+-    //pwm mode can not work when system suspend
+-    pinType = SGM3785_ENM_PWM_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_HIGH;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    flashlight_config.PWM_MODE_OLD_REGS.THRESH = 29;
+-    ret = pwm_set_spec_config(&flashlight_config);
+-
+-    return ret;
+-}
+-
+-/******************************************************************************
+- * sgm3785_set_flash_mode
+- *****************************************************************************/
+-/* flashlight enable function */
+-static int sgm3785_set_flash_mode(int level)
+-{
+-    int pinType = 0, state = 0;
+-        int ret;
+-    /* TODO: wrap enable function */
+-    pr_info("sgm3785 flash_mode enter set\n");
+-
+-    pinType = SGM3785_ENM_PWM_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_HIGH;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    flashlight_config.PWM_MODE_OLD_REGS.THRESH = level;
+-    ret = pwm_set_spec_config(&flashlight_config);
+-   // mdelay(2);
+-
+-    pinType = SGM3785_ENF_GPIO_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_HIGH;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    //mdelay(5);
+-
+-    return ret;
+-}
+-
+-/* set flashlight level */
+-static void sgm3785_gpio_set_level(int level)
+-{
+-   // int pinType = 0, state = 0;
+-    /* TODO: wrap set level function */
+-    pr_info("[flashlight] level = %d",level);
+-
+-    if (level > LEVEL_MAX) {
+-        level = LEVEL_MAX;
+-    }
+-    current_level = level;
+-}
+-
+-/* flashlight disable function */
+-static int sgm3785_set_shutoff(void)
+-{
+-    int pinType = 0, state = 0;
+-    int ret = 0;
+-    /* TODO: wrap disable function */
+-    pr_info("[flashlight] sgm3785_set_shutoff enter\n");
+-
+-    if(NULL != torch_suspend_lock){
+-        __pm_relax(torch_suspend_lock);
+-        mutex_unlock(&torch_access_lock);
+-        torch_suspend_lock = NULL;
+-        pr_info("torch wake_lock relax!");
+-    }else{
+-        pr_info("torch wake_lock already relax!");
+-    }
+-
+-    pinType = SGM3785_ENM_GPIO_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_LOW;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    pinType = SGM3785_ENF_GPIO_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_LOW;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    flashlight_mode = MODE_SHUTOFF;
+-
+-    return ret;
+-}
+-
+-/* flashlight init */
+-static int sgm3785_gpio_init(void)
+-{
+-    /* TODO: wrap init function */
+-    sgm3785_set_shutoff();
+-    return 0;
+-}
+-
+-/* flashlight uninit */
+-static int sgm3785_gpio_uninit(void)
+-{
+-    /* TODO: wrap uninit function */
+-    //sgm3785_set_shutoff();
+-    return 0;
+-}
+-
+-/******************************************************************************
+- * Timer and work queue
+- *****************************************************************************/
+-static struct hrtimer sgm3785_gpio_timer;
+-static unsigned int sgm3785_gpio_timeout_ms;
+-
+-
+-static void sgm3785_gpio_work_disable(struct work_struct *data)
+-{
+-    pr_debug("work queue callback\n");
+-    sgm3785_set_shutoff();
+-}
+-
+-static enum hrtimer_restart sgm3785_gpio_timer_func(struct hrtimer *timer)
+-{
+-    schedule_work(&sgm3785_gpio_work);
+-    return HRTIMER_NORESTART;
+-}
+-
+-
+-/******************************************************************************
+- * Flashlight operations
+- *****************************************************************************/
+-static int sgm3785_gpio_ioctl(unsigned int cmd, unsigned long arg)
+-{
+-    struct flashlight_dev_arg *fl_arg;
+-    int channel;
+-    ktime_t ktime;
+-    unsigned int s;
+-    unsigned int ns;
+-
+-    fl_arg = (struct flashlight_dev_arg *)arg;
+-    channel = fl_arg->channel;
+-
+-    pr_info("cmd = %d,arg = %d\n",_IOC_NR(cmd),(int)fl_arg->arg);
+-    switch (cmd) {
+-    case FLASH_IOC_SET_TIME_OUT_TIME_MS:  //100
+-        sgm3785_gpio_timeout_ms = fl_arg->arg;
+-        break;
+-    case FLASH_IOC_SET_DUTY:  //110
+-        sgm3785_gpio_set_level(fl_arg->arg);
+-        break;
+-    case FLASH_IOC_GET_PRE_ON_TIME_MS: //130
+-        sgm3785_gpio_timeout_ms = fl_arg->arg;
+-        break;
+-    case FLASH_IOC_GET_PRE_ON_TIME_MS_DUTY: //131
+-        sgm3785_gpio_set_level(fl_arg->arg);
+-        break;
+-    case FLASH_IOC_PRE_ON:   //125  flash
+-        flashlight_mode = MODE_FLASH;
+-        break;
+-    case FLASH_IOC_SET_SCENARIO :  //215
+-        flashlight_mode = MODE_TORCH;
+-        break;
+-    case FLASH_IOC_IS_CHARGER_READY:  //210 preflash
+-        flashlight_mode = MODE_PREFLASH;
+-        break;
+-    case FLASH_IOC_SET_ONOFF:              //115
+-        pr_info("timeout_ms = %d, current_level = %d, flashlight_mode= %d\n",
+-                sgm3785_gpio_timeout_ms,current_level,flashlight_mode);
+-        if (fl_arg->arg == 1) {
+-            switch(flashlight_mode) {
+-                case MODE_FLASH: {
+-                    if (sgm3785_gpio_timeout_ms == 0) {
+-                        sgm3785_gpio_timeout_ms = 100;
+-                    }
+-                    s = sgm3785_gpio_timeout_ms / 1000;
+-                    ns = sgm3785_gpio_timeout_ms % 1000 * 1000000;
+-                    ktime = ktime_set(s, ns);
+-                    hrtimer_start(&sgm3785_gpio_timer, ktime,
+-                            HRTIMER_MODE_REL);
+-
+-                    sgm3785_set_flash_mode(current_level);
+-                }
+-                    break;
+-                /* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/16 start */
+-                case MODE_PREFLASH:
+-                    sgm3785_set_preflash_mode(current_level);
+-                    break;
+-                /* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/16 end */
+-                case MODE_SHUTOFF:
+-                case MODE_TORCH:
+-                    sgm3785_set_torch_mode(current_level);
+-                    break;
+-                default:
+-                    break;
+-            }
+-        }
+-        else {
+-            pr_info("fl_arg->arg == %d",fl_arg->arg);
+-            sgm3785_set_shutoff();
+-            hrtimer_cancel(&sgm3785_gpio_timer);
+-        }
+-        break;
+-    case FLASH_IOC_GET_HW_FAULT2:
+-        break;
+-    default:
+-        pr_info("No such command and arg(%d): (%d, %d)\n",
+-                channel, _IOC_NR(cmd), (int)fl_arg->arg);
+-        return -ENOTTY;
+-    }
+-
+-    return 0;
+-}
+-
+-static int sgm3785_gpio_open(void)
+-{
+-    /* Move to set driver for saving power */
+-    return 0;
+-}
+-
+-static int sgm3785_gpio_release(void)
+-{
+-    /* Move to set driver for saving power */
+-    return 0;
+-}
+-
+-static int sgm3785_gpio_set_driver(int set)
+-{
+-    int ret = 0;
+-    /* set chip and usage count */
+-    pr_info("sgm3785_gpio_set_driver enter \n");
+-    mutex_lock(&sgm3785_gpio_mutex);
+-    if (set) {
+-        if (!use_count)
+-            ret = sgm3785_gpio_init();
+-        use_count++;
+-        pr_debug("Set driver: %d\n", use_count);
+-    } else {
+-        use_count--;
+-        if (!use_count)
+-            ret = sgm3785_gpio_uninit();
+-        if (use_count < 0)
+-            use_count = 0;
+-        pr_debug("Unset driver: %d\n", use_count);
+-    }
+-    mutex_unlock(&sgm3785_gpio_mutex);
+-
+-    return ret;
+-}
+-
+-static ssize_t sgm3785_gpio_strobe_store(struct flashlight_arg arg)
+-{
+-    pr_info("sgm3785_gpio_strobe_store enter \n");
+-    sgm3785_gpio_set_driver(1);
+-    sgm3785_gpio_set_level(arg.level);
+-    sgm3785_gpio_timeout_ms = 0;
+-    sgm3785_set_torch_mode(0);
+-    msleep(arg.dur);
+-    sgm3785_set_shutoff();
+-    sgm3785_gpio_set_driver(0);
+-
+-    return 0;
+-}
+-
+-static struct flashlight_operations sgm3785_gpio_ops = {
+-    sgm3785_gpio_open,
+-    sgm3785_gpio_release,
+-    sgm3785_gpio_ioctl,
+-    sgm3785_gpio_strobe_store,
+-    sgm3785_gpio_set_driver
+-};
+-
+-
+-/******************************************************************************
+- * Platform device and driver
+- *****************************************************************************/
+-static int sgm3785_gpio_chip_init(void)
+-{
+-    /* NOTE: Chip initialication move to "set driver" for power saving.
+-     * sgm3785_gpio_init();
+-     */
+-
+-    return 0;
+-}
+-
+-static int sgm3785_gpio_parse_dt(struct device *dev,
+-        struct sgm3785_gpio_platform_data *pdata)
+-{
+-    struct device_node *np, *cnp;
+-    u32 decouple = 0;
+-    int i = 0;
+-
+-    if (!dev || !dev->of_node || !pdata)
+-        return -ENODEV;
+-
+-    cnp = NULL;
+-    np = dev->of_node;
+-
+-    pdata->channel_num = of_get_child_count(np);
+-    if (!pdata->channel_num) {
+-        pr_info("Parse no dt, node.\n");
+-        return 0;
+-    }
+-    pr_info("Channel number(%d).\n", pdata->channel_num);
+-
+-    if (of_property_read_u32(np, "decouple", &decouple))
+-        pr_info("Parse no dt, decouple.\n");
+-
+-    pdata->dev_id = devm_kzalloc(dev,
+-            pdata->channel_num *
+-            sizeof(struct flashlight_device_id),
+-            GFP_KERNEL);
+-    if (!pdata->dev_id)
+-        return -ENOMEM;
+-
+-    for_each_child_of_node(np, cnp) {
+-        if (of_property_read_u32(cnp, "type", &pdata->dev_id[i].type))
+-            goto err_node_put;
+-        if (of_property_read_u32(cnp, "ct", &pdata->dev_id[i].ct))
+-            goto err_node_put;
+-        if (of_property_read_u32(cnp, "part", &pdata->dev_id[i].part))
+-            goto err_node_put;
+-        snprintf(pdata->dev_id[i].name, FLASHLIGHT_NAME_SIZE,
+-                SGM3785_GPIO_NAME);
+-        pdata->dev_id[i].channel = i;
+-        pdata->dev_id[i].decouple = decouple;
+-
+-        pr_info("Parse dt (type,ct,part,name,channel,decouple)=(%d,%d,%d,%s,%d,%d).\n",
+-                pdata->dev_id[i].type, pdata->dev_id[i].ct,
+-                pdata->dev_id[i].part, pdata->dev_id[i].name,
+-                pdata->dev_id[i].channel,
+-                pdata->dev_id[i].decouple);
+-        i++;
+-    }
+-
+-    return 0;
+-
+-err_node_put:
+-    of_node_put(cnp);
+-    return -EINVAL;
+-}
+-
+-static int sgm3785_gpio_probe(struct platform_device *pdev)
+-{
+-    struct sgm3785_gpio_platform_data *pdata = dev_get_platdata(&pdev->dev);
+-    int err;
+-    int i;
+-
+-    pr_info("Probe start.\n");
+-
+-    /* init pinctrl */
+-    if (sgm3785_gpio_pinctrl_init(pdev)) {
+-        pr_debug("Failed to init pinctrl.\n");
+-        err = -EFAULT;
+-        goto err;
+-    }
+-
+-    /* init platform data */
+-    if (!pdata) {
+-        pdata = devm_kzalloc(&pdev->dev, sizeof(*pdata), GFP_KERNEL);
+-        if (!pdata) {
+-            err = -ENOMEM;
+-            goto err;
+-        }
+-        pdev->dev.platform_data = pdata;
+-        err = sgm3785_gpio_parse_dt(&pdev->dev, pdata);
+-        if (err)
+-            goto err;
+-    }
+-
+-    /* init work queue */
+-    INIT_WORK(&sgm3785_gpio_work, sgm3785_gpio_work_disable);
+-
+-    /* init timer */
+-    hrtimer_init(&sgm3785_gpio_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+-    sgm3785_gpio_timer.function = sgm3785_gpio_timer_func;
+-    sgm3785_gpio_timeout_ms = 100;
+-
+-    /* init chip hw */
+-    sgm3785_gpio_chip_init();
+-
+-    /* clear usage count */
+-    use_count = 0;
+-
+-    /* register flashlight device */
+-    if (pdata->channel_num) {
+-        for (i = 0; i < pdata->channel_num; i++)
+-            if (flashlight_dev_register_by_device_id(
+-                        &pdata->dev_id[i],
+-                        &sgm3785_gpio_ops)) {
+-                err = -EFAULT;
+-                goto err;
+-            }
+-    } else {
+-        if (flashlight_dev_register(SGM3785_GPIO_NAME, &sgm3785_gpio_ops)) {
+-            err = -EFAULT;
+-            goto err;
+-        }
+-    }
+-
+-    pr_info("Probe done.\n");
+-
+-    return 0;
+-err:
+-    return err;
+-}
+-
+-static int sgm3785_gpio_remove(struct platform_device *pdev)
+-{
+-    struct sgm3785_gpio_platform_data *pdata = dev_get_platdata(&pdev->dev);
+-    int i;
+-
+-    pr_debug("Remove start.\n");
+-
+-    pdev->dev.platform_data = NULL;
+-
+-    /* unregister flashlight device */
+-    if (pdata && pdata->channel_num)
+-        for (i = 0; i < pdata->channel_num; i++)
+-            flashlight_dev_unregister_by_device_id(
+-                    &pdata->dev_id[i]);
+-    else
+-        flashlight_dev_unregister(SGM3785_GPIO_NAME);
+-
+-    /* flush work queue */
+-    flush_work(&sgm3785_gpio_work);
+-
+-    pr_debug("Remove done.\n");
+-
+-    return 0;
+-}
+-
+-#ifdef CONFIG_OF
+-static const struct of_device_id sgm3785_gpio_of_match[] = {
+-    {.compatible = SGM3785_GPIO_DTNAME},
+-    {},
+-};
+-MODULE_DEVICE_TABLE(of, sgm3785_gpio_of_match);
+-#else
+-static struct platform_device sgm3785_gpio_platform_device[] = {
+-    {
+-        .name = SGM3785_GPIO_NAME,
+-        .id = 0,
+-        .dev = {}
+-    },
+-    {}
+-};
+-MODULE_DEVICE_TABLE(platform, sgm3785_gpio_platform_device);
+-#endif
+-
+-static struct platform_driver sgm3785_gpio_platform_driver = {
+-    .probe = sgm3785_gpio_probe,
+-    .remove = sgm3785_gpio_remove,
+-    .driver = {
+-        .name = SGM3785_GPIO_NAME,
+-        .owner = THIS_MODULE,
+-#ifdef CONFIG_OF
+-        .of_match_table = sgm3785_gpio_of_match,
+-#endif
+-    },
+-};
+-
+-static int __init flashlight_sgm3785_gpio_init(void)
+-{
+-    int ret;
+-
+-    pr_debug("Init start.\n");
+-
+-#ifndef CONFIG_OF
+-    ret = platform_device_register(&sgm3785_gpio_platform_device);
+-    if (ret) {
+-        pr_err("Failed to register platform device\n");
+-        return ret;
+-    }
+-#endif
+-
+-    ret = platform_driver_register(&sgm3785_gpio_platform_driver);
+-    if (ret) {
+-        pr_err("Failed to register platform driver\n");
+-        return ret;
+-    }
+-
+-    pr_debug("Init done.\n");
+-
+-    return 0;
+-}
+-
+-static void __exit flashlight_sgm3785_gpio_exit(void)
+-{
+-    pr_debug("Exit start.\n");
+-
+-    platform_driver_unregister(&sgm3785_gpio_platform_driver);
+-
+-    pr_debug("Exit done.\n");
+-}
+-
+-module_init(flashlight_sgm3785_gpio_init);
+-module_exit(flashlight_sgm3785_gpio_exit);
+-
+-MODULE_LICENSE("GPL");
+-MODULE_AUTHOR("Focus.li <lisizhou@huaqin.com>");
+-MODULE_DESCRIPTION("HQ SGM3785 GPIO Driver");
+diff --git a/drivers/misc/mediatek/flashlight/flashlights-sgm3785-gpio.c b/drivers/misc/mediatek/flashlight/flashlights-sgm3785-gpio.c
+deleted file mode 100644
+index 833175c98..000000000
+--- a/drivers/misc/mediatek/flashlight/flashlights-sgm3785-gpio.c
++++ /dev/null
+@@ -1,936 +0,0 @@
+-/*
+- * Copyright (C) 2015 MediaTek Inc.
+- *
+- * This program is free software: you can redistribute it and/or modify
+- * it under the terms of the GNU General Public License version 2 as
+- * published by the Free Software Foundation.
+- *
+- * This program is distributed in the hope that it will be useful,
+- * but WITHOUT ANY WARRANTY; without even the implied warranty of
+- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+- * GNU General Public License for more details.
+- */
+-
+-#define pr_fmt(fmt) KBUILD_MODNAME ": %s: " fmt, __func__
+-
+-#include <linux/types.h>
+-#include <linux/init.h>
+-#include <linux/module.h>
+-#include <linux/device.h>
+-#include <linux/platform_device.h>
+-#include <linux/hrtimer.h>
+-#include <linux/ktime.h>
+-#include <linux/workqueue.h>
+-#include <linux/mutex.h>
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/07/22 start */
+-#include <linux/spinlock.h>
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/07/22 end */
+-#include <linux/of.h>
+-#include <linux/list.h>
+-#include <linux/delay.h>
+-#include <linux/pinctrl/consumer.h>
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/25 start */
+-#include <linux/of_gpio.h>
+-#include <linux/gpio.h>
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/25 end */
+-
+-#include "flashlight-core.h"
+-#include "flashlight-dt.h"
+-
+-#include <mt-plat/mtk_pwm.h>
+-
+-/* define device tree */
+-#define SGM3785_GPIO_DTNAME "mediatek,flashlights_sgm3785_gpio"
+-
+-/* Device name */
+-#define SGM3785_GPIO_NAME "flashlights-sgm3785-gpio"
+-
+-#define LEVEL_DEFAULT  8
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/16 start */
+-#define LEVEL_MAX      31
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/16 end */
+-
+-/* define mutex and work queue */
+-static DEFINE_MUTEX(sgm3785_gpio_mutex);
+-static struct work_struct sgm3785_gpio_work;
+-unsigned int current_level;
+-
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/25 start */
+-static int pin_status = 0;
+-static int base = 73;
+-static int pin_id = 163;
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/25 end */
+-
+-/* define pinctrl */
+-typedef enum{
+-    SGM3785_ENM_GPIO_MODE,
+-    SGM3785_ENM_PWM_MODE,
+-    SGM3785_ENF_GPIO_MODE,
+-    SGM3785_ENF_PWM__MODE,
+-}PinType;
+-
+-
+-typedef enum {
+-    MODE_SHUTOFF = 0,
+-    MODE_TORCH,
+-    MODE_PREFLASH,
+-    MODE_FLASH,
+-    MODE_MAX,
+-}flashlight_mode_t;
+-
+-#define SGM3785_GPIO_PINCTRL_PINSTATE_LOW 0
+-#define SGM3785_GPIO_PINCTRL_PINSTATE_HIGH 1
+-
+-flashlight_mode_t flashlight_mode = 0;
+-
+-struct pinctrl *sgm_gpio_pinctrl = NULL;
+-struct pinctrl_state *sgm_gpio_default = NULL;
+-struct pinctrl_state *sgm3785_enm_gpio_h = NULL;
+-struct pinctrl_state *sgm3785_enm_gpio_l = NULL;
+-struct pinctrl_state *sgm3785_enm_pwm_h = NULL;
+-struct pinctrl_state *sgm3785_enm_pwm_l = NULL;
+-
+-struct pinctrl_state *sgm3785_enf_gpio_h = NULL;
+-struct pinctrl_state *sgm3785_enf_gpio_l = NULL;
+-
+-struct pwm_spec_config flashlight_config = {
+-    .pwm_no = PWM_MIN,
+-    .mode = PWM_MODE_OLD,
+-    .clk_div = CLK_DIV32,//CLK_DIV16: 147.7kHz    CLK_DIV32: 73.8kHz
+-    .clk_src = PWM_CLK_OLD_MODE_BLOCK,
+-    .pmic_pad = false,
+-    .PWM_MODE_OLD_REGS.IDLE_VALUE = IDLE_FALSE,
+-    .PWM_MODE_OLD_REGS.GUARD_VALUE = GUARD_FALSE,
+-    .PWM_MODE_OLD_REGS.GDURATION = 0,
+-    .PWM_MODE_OLD_REGS.WAVE_NUM = 0,
+-    .PWM_MODE_OLD_REGS.DATA_WIDTH = LEVEL_MAX,
+-    .PWM_MODE_OLD_REGS.THRESH = 5,
+-};
+-
+-/* define usage count */
+-static int use_count;
+-
+-/* platform data */
+-struct sgm3785_gpio_platform_data {
+-    int channel_num;
+-    struct flashlight_device_id *dev_id;
+-};
+-
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/07/22 start */
+-struct wakeup_source *torch_suspend_lock = NULL;
+-struct mutex torch_access_lock;
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/07/22 end */
+-
+-/******************************************************************************
+- * Pinctrl configuration
+- *****************************************************************************/
+-static int sgm3785_gpio_pinctrl_init(struct platform_device *pdev)
+-{
+-    int ret = 0;
+-
+-    /* get pinctrl */
+-    sgm_gpio_pinctrl = devm_pinctrl_get(&pdev->dev);
+-    if (IS_ERR(sgm_gpio_pinctrl)) {
+-        pr_err("Failed to get flashlight pinctrl.\n");
+-        ret = PTR_ERR(sgm_gpio_pinctrl);
+-        return ret;
+-    }
+-
+-// get enm gpio mode
+-    sgm3785_enm_gpio_h = pinctrl_lookup_state(sgm_gpio_pinctrl, "flashlight_enm_gpio_high");
+-    if (IS_ERR(sgm3785_enm_gpio_h)) {
+-        //pr_err("Failed to init (%s)\n", SGM3785_ENM_GPIO_MODE_HIGH);
+-        ret = PTR_ERR(sgm3785_enm_gpio_h);
+-    }
+-
+-     sgm3785_enm_gpio_l = pinctrl_lookup_state(sgm_gpio_pinctrl, "flashlight_enm_gpio_low");
+-      if (IS_ERR(sgm3785_enm_gpio_l)) {
+-        //pr_err("Failed to init (%s)\n", SGM3785_ENM_GPIO_MODE_LOW);
+-        ret = PTR_ERR(sgm3785_enm_gpio_l);
+-     }
+-
+-//get enm pwm mode
+-       sgm3785_enm_pwm_h = pinctrl_lookup_state(sgm_gpio_pinctrl, "flashlight_enm_pwm_high");
+-      if (IS_ERR(sgm3785_enm_pwm_h)) {
+-        //pr_err("Failed to init (%s)\n", SGM3785_ENM_PWM_MODE_HIGH);
+-        ret = PTR_ERR(sgm3785_enm_pwm_h);
+-     }
+-
+-      sgm3785_enm_pwm_l = pinctrl_lookup_state(sgm_gpio_pinctrl, "flashlight_enm_pwm_low");
+-      if (IS_ERR(sgm3785_enm_pwm_l)) {
+-        //pr_err("Failed to init (%s)\n", SGM3785_ENM_PWM_MODE_LOW);
+-        ret = PTR_ERR(sgm3785_enm_pwm_l);
+-     }
+-
+-//get enf gpio mode
+-    sgm3785_enf_gpio_h = pinctrl_lookup_state(sgm_gpio_pinctrl, "flashlight_enf_gpio_high");
+-    if (IS_ERR(sgm3785_enf_gpio_h)) {
+-        //pr_err("Failed to init (%s)\n", SGM3785_ENF_GPIO_MODE_HIGH);
+-        ret = PTR_ERR(sgm3785_enf_gpio_h);
+-    }
+-
+-     sgm3785_enf_gpio_l = pinctrl_lookup_state(sgm_gpio_pinctrl, "flashlight_enf_gpio_low");
+-     if (IS_ERR(sgm3785_enf_gpio_l)) {
+-        //pr_err("Failed to init (%s)\n", SGM3785_ENF_GPIO_MODE_LOW);
+-        ret = PTR_ERR(sgm3785_enf_gpio_l);
+-     }
+-
+-    return ret;
+-}
+-
+-static int sgm3785_gpio_pinctrl_set(int pinType, int state)
+-{
+-    int ret = 0;
+-
+-    if (IS_ERR(sgm_gpio_pinctrl)) {
+-        pr_err("pinctrl is not available\n");
+-        return -1;
+-    }
+-
+-    switch (pinType) {
+-    case SGM3785_ENM_GPIO_MODE:
+-        if (state == SGM3785_GPIO_PINCTRL_PINSTATE_LOW &&
+-                !IS_ERR(sgm3785_enm_gpio_l))
+-            pinctrl_select_state(sgm_gpio_pinctrl, sgm3785_enm_gpio_l);
+-        else if (state == SGM3785_GPIO_PINCTRL_PINSTATE_HIGH &&
+-                !IS_ERR(sgm3785_enm_gpio_h))
+-            pinctrl_select_state(sgm_gpio_pinctrl, sgm3785_enm_gpio_h);
+-        else
+-            pr_err("set err, pin(%d) state(%d)\n", pinType, state);
+-        break;
+-
+-    case SGM3785_ENM_PWM_MODE:
+-        if (state == SGM3785_GPIO_PINCTRL_PINSTATE_LOW &&
+-                !IS_ERR(sgm3785_enm_pwm_l))
+-            pinctrl_select_state(sgm_gpio_pinctrl, sgm3785_enm_pwm_l);
+-        else if (state == SGM3785_GPIO_PINCTRL_PINSTATE_HIGH &&
+-                !IS_ERR(sgm3785_enm_pwm_h))
+-            pinctrl_select_state(sgm_gpio_pinctrl, sgm3785_enm_pwm_h);
+-        else
+-            pr_err("set err, pin(%d) state(%d)\n", pinType, state);
+-        break;
+-    case SGM3785_ENF_GPIO_MODE:
+-        if (state == SGM3785_GPIO_PINCTRL_PINSTATE_LOW &&
+-                !IS_ERR(sgm3785_enf_gpio_l))
+-            pinctrl_select_state(sgm_gpio_pinctrl, sgm3785_enf_gpio_l);
+-        else if (state == SGM3785_GPIO_PINCTRL_PINSTATE_HIGH &&
+-                !IS_ERR(sgm3785_enf_gpio_h))
+-            pinctrl_select_state(sgm_gpio_pinctrl, sgm3785_enf_gpio_h);
+-        else
+-            pr_err("set err, pin(%d) state(%d)\n", pinType, state);
+-        break;
+-
+-    default:
+-        pr_err("set err, pin(%d) state(%d)\n", pinType, state);
+-        break;
+-    }
+-    pr_info("pin(%d) state(%d)\n", pinType, state);
+-
+-    return ret;
+-}
+-
+-/******************************************************************************
+- * sgm3785_set_torch_mode
+- *****************************************************************************/
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/07/22 start */
+-/* HS03s code for DEVAL5625-1829 by chenjun at 2021/07/01 start */
+-static int sgm3785_set_torch_mode(int level)
+-{
+-    int pinType = 0, state = 0;
+-    int ret;
+-    /* TODO: wrap enable function */
+-    pr_info("torch_mode enter \n");
+-
+-    if(NULL == torch_suspend_lock){
+-        torch_suspend_lock = wakeup_source_register(NULL, "Torch suspend wakelock");
+-        //spin_lock_init(&afc->afc_spin_lock);
+-        mutex_init(&torch_access_lock);
+-
+-        mutex_lock(&torch_access_lock);
+-        __pm_stay_awake(torch_suspend_lock);
+-
+-        pr_info("torch wake_lock init and locked!");
+-    }else{
+-        pr_info("torch wake_lock already init and locked!");
+-    }
+-    pinType = SGM3785_ENF_GPIO_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_LOW;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    pinType = SGM3785_ENM_GPIO_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_HIGH;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    mdelay(5);
+-
+-    //pwm mode can not work when system suspend
+-    pinType = SGM3785_ENM_PWM_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_HIGH;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-    flashlight_config.PWM_MODE_OLD_REGS.THRESH = level * 5;
+-    ret = pwm_set_spec_config(&flashlight_config);
+-
+-    return ret;
+-}
+-/* HS03s code for DEVAL5625-1829 by chenjun at 2021/07/22 end */
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/16 end */
+-
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/25 start */
+-/******************************************************************************
+- * sgm3785_set_preflash_mode
+- *****************************************************************************/
+-/* flashlight enable function */
+-static int sgm3785_set_preflash_mode(int level)
+-{
+-    int pinType = 0, state = 0;
+-    int ret;
+-    /* TODO: wrap enable function */
+-    pr_info("preflash_mode enter \n");
+-
+-    pinType = SGM3785_ENF_GPIO_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_LOW;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    pinType = SGM3785_ENM_GPIO_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_HIGH;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    mdelay(5);
+-
+-    //pwm mode can not work when system suspend
+-    pinType = SGM3785_ENM_PWM_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_HIGH;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    flashlight_config.PWM_MODE_OLD_REGS.THRESH = 29;
+-    ret = pwm_set_spec_config(&flashlight_config);
+-
+-    return ret;
+-}
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/25 end */
+-
+-/******************************************************************************
+- * sgm3785_set_flash_mode
+- *****************************************************************************/
+-/* flashlight enable function */
+-static int sgm3785_set_flash_mode(int level)
+-{
+-    int pinType = 0, state = 0;
+-        int ret;
+-    /* TODO: wrap enable function */
+-    pr_info("flash_mode enter \n");
+-
+-    pinType = SGM3785_ENM_PWM_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_HIGH;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    flashlight_config.PWM_MODE_OLD_REGS.THRESH = level;
+-    ret = pwm_set_spec_config(&flashlight_config);
+-   // mdelay(2);
+-
+-    pinType = SGM3785_ENF_GPIO_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_HIGH;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    //mdelay(5);
+-
+-    return ret;
+-}
+-
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/07/22 start */
+-/* HS03s code for DEVAL5625-1829 by chenjun at 2021/07/01 start */
+-/******************************************************************************
+- * as6585_set_torch_mode
+- *****************************************************************************/
+-static int as6585_set_torch_mode(int level)
+-{
+-    int pinType = 0, state = 0;
+-    int ret;
+-    /* TODO: wrap enable function */
+-    pr_info("torch_mode enter \n");
+-
+-    if(NULL == torch_suspend_lock){
+-        torch_suspend_lock = wakeup_source_register(NULL, "Torch suspend wakelock");
+-        //spin_lock_init(&afc->afc_spin_lock);
+-        mutex_init(&torch_access_lock);
+-
+-        mutex_lock(&torch_access_lock);
+-        __pm_stay_awake(torch_suspend_lock);
+-
+-        pr_info("torch wake_lock init and locked!");
+-    }else{
+-        pr_info("torch wake_lock already init and locked!");
+-    }
+-
+-    pinType = SGM3785_ENF_GPIO_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_LOW;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    pinType = SGM3785_ENM_GPIO_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_HIGH;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    mdelay(5);
+-
+-    //pwm mode can not work when system suspend
+-    pinType = SGM3785_ENM_PWM_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_HIGH;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-    flashlight_config.PWM_MODE_OLD_REGS.THRESH = level * 5;
+-    ret = pwm_set_spec_config(&flashlight_config);
+-
+-    return ret;
+-}
+-/* HS03s code for DEVAL5625-1829 by chenjun at 2021/07/22 end */
+-
+-/******************************************************************************
+- * as6585_set_preflash_mode
+- *****************************************************************************/
+-static int as6585_set_preflash_mode(int level)
+-{
+-    int pinType = 0, state = 0;
+-    int ret;
+-    /* TODO: wrap enable function */
+-    pr_info("preflash_mode enter \n");
+-
+-    pinType = SGM3785_ENF_GPIO_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_LOW;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    pinType = SGM3785_ENM_GPIO_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_HIGH;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    mdelay(5);
+-
+-    //pwm mode can not work when system suspend
+-    pinType = SGM3785_ENM_PWM_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_HIGH;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    flashlight_config.PWM_MODE_OLD_REGS.THRESH = LEVEL_MAX - 4;
+-    ret = pwm_set_spec_config(&flashlight_config);
+-
+-    return ret;
+-}
+-
+-/******************************************************************************
+- * as6585_set_flash_mode
+- *****************************************************************************/
+-static int as6585_set_flash_mode(int level)
+-{
+-    int pinType = 0, state = 0;
+-        int ret;
+-    /* TODO: wrap enable function */
+-    pr_info("flash_mode enter \n");
+-
+-    pinType = SGM3785_ENM_PWM_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_HIGH;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    /* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/30 start */
+-    flashlight_config.PWM_MODE_OLD_REGS.THRESH = LEVEL_MAX - level - 1;
+-    /* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/30 end */
+-    ret = pwm_set_spec_config(&flashlight_config);
+-   // mdelay(2);
+-
+-    pinType = SGM3785_ENF_GPIO_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_HIGH;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    //mdelay(5);
+-
+-    return ret;
+-}
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/25 end */
+-
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/16 start */
+-/* set flashlight level */
+-static void sgm3785_gpio_set_level(int level)
+-{
+-   // int pinType = 0, state = 0;
+-    /* TODO: wrap set level function */
+-    pr_info("[flashlight] level = %d",level);
+-
+-    if (level > LEVEL_MAX) {
+-        level = LEVEL_MAX;
+-    }
+-    current_level = level;
+-}
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/16 end */
+-
+-
+-/* HS03s code for DEVAL5625-1829 by chenjun at 2021/07/22 start */
+-/* flashlight disable function */
+-static int sgm3785_set_shutoff(void)
+-{
+-    int pinType = 0, state = 0;
+-    int ret = 0;
+-    /* TODO: wrap disable function */
+-    pr_info("[flashlight] sgm3785_set_shutoff enter\n");
+-
+-    if(NULL != torch_suspend_lock){
+-        __pm_relax(torch_suspend_lock);
+-        mutex_unlock(&torch_access_lock);
+-        torch_suspend_lock = NULL;
+-        pr_info("torch wake_lock relax!");
+-    }else{
+-        pr_info("torch wake_lock already relax!");
+-    }
+-
+-    pinType = SGM3785_ENM_GPIO_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_LOW;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    pinType = SGM3785_ENF_GPIO_MODE;
+-    state = SGM3785_GPIO_PINCTRL_PINSTATE_LOW;
+-    ret = sgm3785_gpio_pinctrl_set(pinType, state);
+-
+-    flashlight_mode = MODE_SHUTOFF;
+-
+-    return ret;
+-}
+-/* HS03s code for DEVAL5625-1829 by chenjun at 2021/07/22 end */
+-
+-/* flashlight init */
+-static int sgm3785_gpio_init(void)
+-{
+-    /* TODO: wrap init function */
+-    sgm3785_set_shutoff();
+-    return 0;
+-}
+-
+-/* flashlight uninit */
+-static int sgm3785_gpio_uninit(void)
+-{
+-    /* TODO: wrap uninit function */
+-    //sgm3785_set_shutoff();
+-    return 0;
+-}
+-
+-/******************************************************************************
+- * Timer and work queue
+- *****************************************************************************/
+-static struct hrtimer sgm3785_gpio_timer;
+-static unsigned int sgm3785_gpio_timeout_ms;
+-
+-
+-static void sgm3785_gpio_work_disable(struct work_struct *data)
+-{
+-    pr_debug("work queue callback\n");
+-    sgm3785_set_shutoff();
+-}
+-
+-static enum hrtimer_restart sgm3785_gpio_timer_func(struct hrtimer *timer)
+-{
+-    schedule_work(&sgm3785_gpio_work);
+-    return HRTIMER_NORESTART;
+-}
+-
+-
+-/******************************************************************************
+- * Flashlight operations
+- *****************************************************************************/
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/25 start */
+-static int sgm3785_gpio_ioctl(unsigned int cmd, unsigned long arg)
+-{
+-    struct flashlight_dev_arg *fl_arg;
+-    int channel;
+-    ktime_t ktime;
+-    unsigned int s;
+-    unsigned int ns;
+-
+-    fl_arg = (struct flashlight_dev_arg *)arg;
+-    channel = fl_arg->channel;
+-
+-    pr_info("cmd = %d,arg = %d\n",_IOC_NR(cmd),(int)fl_arg->arg);
+-    switch (cmd) {
+-    case FLASH_IOC_SET_TIME_OUT_TIME_MS:  //100
+-        sgm3785_gpio_timeout_ms = fl_arg->arg;
+-        break;
+-    case FLASH_IOC_SET_DUTY:  //110
+-        sgm3785_gpio_set_level(fl_arg->arg);
+-        break;
+-    case FLASH_IOC_GET_PRE_ON_TIME_MS: //130
+-        sgm3785_gpio_timeout_ms = fl_arg->arg;
+-        break;
+-    case FLASH_IOC_GET_PRE_ON_TIME_MS_DUTY: //131
+-        sgm3785_gpio_set_level(fl_arg->arg);
+-        break;
+-    case FLASH_IOC_PRE_ON:   //125  flash
+-        flashlight_mode = MODE_FLASH;
+-        break;
+-    case FLASH_IOC_SET_SCENARIO :  //215
+-        flashlight_mode = MODE_TORCH;
+-        break;
+-    case FLASH_IOC_IS_CHARGER_READY:  //210 preflash
+-        flashlight_mode = MODE_PREFLASH;
+-        break;
+-    case FLASH_IOC_SET_ONOFF:              //115
+-        pr_info("timeout_ms = %d, current_level = %d, flashlight_mode= %d, pin status = %d\n",
+-                sgm3785_gpio_timeout_ms,current_level,flashlight_mode, pin_status);
+-        if (fl_arg->arg == 1 && pin_status == 0) {
+-            switch(flashlight_mode) {
+-                case MODE_FLASH: {
+-                    if (sgm3785_gpio_timeout_ms == 0) {
+-                        sgm3785_gpio_timeout_ms = 100;
+-                    }
+-                    s = sgm3785_gpio_timeout_ms / 1000;
+-                    ns = sgm3785_gpio_timeout_ms % 1000 * 1000000;
+-                    ktime = ktime_set(s, ns);
+-                    hrtimer_start(&sgm3785_gpio_timer, ktime,
+-                            HRTIMER_MODE_REL);
+-
+-                    as6585_set_flash_mode(current_level);
+-                }
+-                    break;
+-                case MODE_PREFLASH:
+-                    as6585_set_preflash_mode(current_level);
+-                    break;
+-                case MODE_SHUTOFF:
+-                case MODE_TORCH:
+-                    as6585_set_torch_mode(current_level);
+-                    break;
+-                default:
+-                    break;
+-            }
+-        }else if(fl_arg->arg == 1 && pin_status == 1){
+-            switch(flashlight_mode) {
+-                case MODE_FLASH: {
+-                    if (sgm3785_gpio_timeout_ms == 0) {
+-                        sgm3785_gpio_timeout_ms = 100;
+-                    }
+-                    s = sgm3785_gpio_timeout_ms / 1000;
+-                    ns = sgm3785_gpio_timeout_ms % 1000 * 1000000;
+-                    ktime = ktime_set(s, ns);
+-                    hrtimer_start(&sgm3785_gpio_timer, ktime,
+-                            HRTIMER_MODE_REL);
+-
+-                    sgm3785_set_flash_mode(current_level);
+-                }
+-                    break;
+-                /* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/16 start */
+-                case MODE_PREFLASH:
+-                    sgm3785_set_preflash_mode(current_level);
+-                    break;
+-                /* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/16 end */
+-                case MODE_SHUTOFF:
+-                case MODE_TORCH:
+-                    sgm3785_set_torch_mode(current_level);
+-                    break;
+-                default:
+-                    break;
+-            }
+-        }
+-        else {
+-            pr_info("fl_arg->arg == %d",fl_arg->arg);
+-            sgm3785_set_shutoff();
+-            hrtimer_cancel(&sgm3785_gpio_timer);
+-        }
+-        break;
+-    case FLASH_IOC_GET_HW_FAULT2:
+-        break;
+-    default:
+-        pr_info("No such command and arg(%d): (%d, %d)\n",
+-                channel, _IOC_NR(cmd), (int)fl_arg->arg);
+-        return -ENOTTY;
+-    }
+-
+-    return 0;
+-}
+-/* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/25 end */
+-
+-static int sgm3785_gpio_open(void)
+-{
+-    /* Move to set driver for saving power */
+-    return 0;
+-}
+-
+-static int sgm3785_gpio_release(void)
+-{
+-    /* Move to set driver for saving power */
+-    return 0;
+-}
+-
+-static int sgm3785_gpio_set_driver(int set)
+-{
+-    int ret = 0;
+-    /* set chip and usage count */
+-    pr_info("sgm3785_gpio_set_driver enter \n");
+-    mutex_lock(&sgm3785_gpio_mutex);
+-    if (set) {
+-        if (!use_count)
+-            ret = sgm3785_gpio_init();
+-        use_count++;
+-        pr_debug("Set driver: %d\n", use_count);
+-    } else {
+-        use_count--;
+-        if (!use_count)
+-            ret = sgm3785_gpio_uninit();
+-        if (use_count < 0)
+-            use_count = 0;
+-        pr_debug("Unset driver: %d\n", use_count);
+-    }
+-    mutex_unlock(&sgm3785_gpio_mutex);
+-
+-    return ret;
+-}
+-
+-static ssize_t sgm3785_gpio_strobe_store(struct flashlight_arg arg)
+-{
+-    pr_info("sgm3785_gpio_strobe_store enter \n");
+-    sgm3785_gpio_set_driver(1);
+-    sgm3785_gpio_set_level(arg.level);
+-    sgm3785_gpio_timeout_ms = 0;
+-    sgm3785_set_torch_mode(0);
+-    msleep(arg.dur);
+-    sgm3785_set_shutoff();
+-    sgm3785_gpio_set_driver(0);
+-
+-    return 0;
+-}
+-
+-static struct flashlight_operations sgm3785_gpio_ops = {
+-    sgm3785_gpio_open,
+-    sgm3785_gpio_release,
+-    sgm3785_gpio_ioctl,
+-    sgm3785_gpio_strobe_store,
+-    sgm3785_gpio_set_driver
+-};
+-
+-
+-/******************************************************************************
+- * Platform device and driver
+- *****************************************************************************/
+-static int sgm3785_gpio_chip_init(void)
+-{
+-    /* NOTE: Chip initialication move to "set driver" for power saving.
+-     * sgm3785_gpio_init();
+-     */
+-
+-    return 0;
+-}
+-
+-static int sgm3785_gpio_parse_dt(struct device *dev,
+-        struct sgm3785_gpio_platform_data *pdata)
+-{
+-    struct device_node *np, *cnp;
+-    u32 decouple = 0;
+-    int i = 0;
+-
+-    if (!dev || !dev->of_node || !pdata)
+-        return -ENODEV;
+-
+-    np = dev->of_node;
+-
+-    pdata->channel_num = of_get_child_count(np);
+-    if (!pdata->channel_num) {
+-        pr_info("Parse no dt, node.\n");
+-        return 0;
+-    }
+-    pr_info("Channel number(%d).\n", pdata->channel_num);
+-
+-    if (of_property_read_u32(np, "decouple", &decouple))
+-        pr_info("Parse no dt, decouple.\n");
+-
+-    pdata->dev_id = devm_kzalloc(dev,
+-            pdata->channel_num *
+-            sizeof(struct flashlight_device_id),
+-            GFP_KERNEL);
+-    if (!pdata->dev_id)
+-        return -ENOMEM;
+-
+-    for_each_child_of_node(np, cnp) {
+-        if (of_property_read_u32(cnp, "type", &pdata->dev_id[i].type))
+-            goto err_node_put;
+-        if (of_property_read_u32(cnp, "ct", &pdata->dev_id[i].ct))
+-            goto err_node_put;
+-        if (of_property_read_u32(cnp, "part", &pdata->dev_id[i].part))
+-            goto err_node_put;
+-        snprintf(pdata->dev_id[i].name, FLASHLIGHT_NAME_SIZE,
+-                SGM3785_GPIO_NAME);
+-        pdata->dev_id[i].channel = i;
+-        pdata->dev_id[i].decouple = decouple;
+-
+-        pr_info("Parse dt (type,ct,part,name,channel,decouple)=(%d,%d,%d,%s,%d,%d).\n",
+-                pdata->dev_id[i].type, pdata->dev_id[i].ct,
+-                pdata->dev_id[i].part, pdata->dev_id[i].name,
+-                pdata->dev_id[i].channel,
+-                pdata->dev_id[i].decouple);
+-        i++;
+-    }
+-
+-    return 0;
+-
+-err_node_put:
+-    of_node_put(cnp);
+-    return -EINVAL;
+-}
+-
+-static int sgm3785_gpio_probe(struct platform_device *pdev)
+-{
+-    struct sgm3785_gpio_platform_data *pdata = dev_get_platdata(&pdev->dev);
+-    int err;
+-    int i;
+-
+-    pr_info("Probe start.\n");
+-
+-    /* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/25 start */
+-    gpio_request(pin_id + base,"id_pin");
+-    gpio_direction_input(pin_id + base);
+-    pin_status = gpio_get_value(pin_id + base);
+-    pr_info("flash pin status = %d", pin_status);
+-    /* hs03s code for CAM-AL5625-01-247 by lisizhou at 2021/06/25 end */
+-
+-    /* init pinctrl */
+-    if (sgm3785_gpio_pinctrl_init(pdev)) {
+-        pr_debug("Failed to init pinctrl.\n");
+-        err = -EFAULT;
+-        goto err;
+-    }
+-
+-    /* init platform data */
+-    if (!pdata) {
+-        pdata = devm_kzalloc(&pdev->dev, sizeof(*pdata), GFP_KERNEL);
+-        if (!pdata) {
+-            err = -ENOMEM;
+-            goto err;
+-        }
+-        pdev->dev.platform_data = pdata;
+-        err = sgm3785_gpio_parse_dt(&pdev->dev, pdata);
+-        if (err)
+-            goto err;
+-    }
+-
+-    /* init work queue */
+-    INIT_WORK(&sgm3785_gpio_work, sgm3785_gpio_work_disable);
+-
+-    /* init timer */
+-    hrtimer_init(&sgm3785_gpio_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+-    sgm3785_gpio_timer.function = sgm3785_gpio_timer_func;
+-    sgm3785_gpio_timeout_ms = 100;
+-
+-    /* init chip hw */
+-    sgm3785_gpio_chip_init();
+-
+-    /* clear usage count */
+-    use_count = 0;
+-
+-    /* register flashlight device */
+-    if (pdata->channel_num) {
+-        for (i = 0; i < pdata->channel_num; i++)
+-            if (flashlight_dev_register_by_device_id(
+-                        &pdata->dev_id[i],
+-                        &sgm3785_gpio_ops)) {
+-                err = -EFAULT;
+-                goto err;
+-            }
+-    } else {
+-        if (flashlight_dev_register(SGM3785_GPIO_NAME, &sgm3785_gpio_ops)) {
+-            err = -EFAULT;
+-            goto err;
+-        }
+-    }
+-
+-    pr_info("Probe done.\n");
+-
+-    return 0;
+-err:
+-    return err;
+-}
+-
+-static int sgm3785_gpio_remove(struct platform_device *pdev)
+-{
+-    struct sgm3785_gpio_platform_data *pdata = dev_get_platdata(&pdev->dev);
+-    int i;
+-
+-    pr_debug("Remove start.\n");
+-
+-    pdev->dev.platform_data = NULL;
+-
+-    /* unregister flashlight device */
+-    if (pdata && pdata->channel_num)
+-        for (i = 0; i < pdata->channel_num; i++)
+-            flashlight_dev_unregister_by_device_id(
+-                    &pdata->dev_id[i]);
+-    else
+-        flashlight_dev_unregister(SGM3785_GPIO_NAME);
+-
+-    /* flush work queue */
+-    flush_work(&sgm3785_gpio_work);
+-
+-    pr_debug("Remove done.\n");
+-
+-    return 0;
+-}
+-
+-#ifdef CONFIG_OF
+-static const struct of_device_id sgm3785_gpio_of_match[] = {
+-    {.compatible = SGM3785_GPIO_DTNAME},
+-    {},
+-};
+-MODULE_DEVICE_TABLE(of, sgm3785_gpio_of_match);
+-#else
+-static struct platform_device sgm3785_gpio_platform_device[] = {
+-    {
+-        .name = SGM3785_GPIO_NAME,
+-        .id = 0,
+-        .dev = {}
+-    },
+-    {}
+-};
+-MODULE_DEVICE_TABLE(platform, sgm3785_gpio_platform_device);
+-#endif
+-
+-static struct platform_driver sgm3785_gpio_platform_driver = {
+-    .probe = sgm3785_gpio_probe,
+-    .remove = sgm3785_gpio_remove,
+-    .driver = {
+-        .name = SGM3785_GPIO_NAME,
+-        .owner = THIS_MODULE,
+-#ifdef CONFIG_OF
+-        .of_match_table = sgm3785_gpio_of_match,
+-#endif
+-    },
+-};
+-
+-static int __init flashlight_sgm3785_gpio_init(void)
+-{
+-    int ret;
+-
+-    pr_debug("Init start.\n");
+-
+-#ifndef CONFIG_OF
+-    ret = platform_device_register(&sgm3785_gpio_platform_device);
+-    if (ret) {
+-        pr_err("Failed to register platform device\n");
+-        return ret;
+-    }
+-#endif
+-
+-    ret = platform_driver_register(&sgm3785_gpio_platform_driver);
+-    if (ret) {
+-        pr_err("Failed to register platform driver\n");
+-        return ret;
+-    }
+-
+-    pr_debug("Init done.\n");
+-
+-    return 0;
+-}
+-
+-static void __exit flashlight_sgm3785_gpio_exit(void)
+-{
+-    pr_debug("Exit start.\n");
+-
+-    platform_driver_unregister(&sgm3785_gpio_platform_driver);
+-
+-    pr_debug("Exit done.\n");
+-}
+-
+-module_init(flashlight_sgm3785_gpio_init);
+-module_exit(flashlight_sgm3785_gpio_exit);
+-
+-MODULE_LICENSE("GPL");
+-MODULE_AUTHOR("Focus.li <lisizhou@huaqin.com>");
+-MODULE_DESCRIPTION("HQ SGM3785 GPIO Driver");
+\ No newline at end of file
+diff --git a/drivers/misc/mediatek/flashlight/flashlights-sm5714.c b/drivers/misc/mediatek/flashlight/flashlights-sm5714.c
+new file mode 100644
+index 000000000..763d9454f
+--- /dev/null
++++ b/drivers/misc/mediatek/flashlight/flashlights-sm5714.c
+@@ -0,0 +1,489 @@
++/*
++ * Copyright (C) 2015 MediaTek Inc.
++ *
++ * This program is free software: you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License version 2 as
++ * published by the Free Software Foundation.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
++ * GNU General Public License for more details.
++ */
++
++#define pr_fmt(fmt) KBUILD_MODNAME ": %s: " fmt, __func__
++
++#include <linux/types.h>
++#include <linux/init.h>
++#include <linux/module.h>
++#include <linux/device.h>
++#include <linux/platform_device.h>
++#include <linux/hrtimer.h>
++#include <linux/ktime.h>
++#include <linux/workqueue.h>
++#include <linux/mutex.h>
++#include <linux/of.h>
++#include <linux/list.h>
++#include <linux/delay.h>
++#include <linux/slab.h>
++
++#include "flashlight-core.h"
++#include "flashlight-dt.h"
++
++#include <linux/mfd/sm/sm5714/sm5714.h>
++
++#define SM5714_NAME "flashlights-sm5714"
++
++/* define level */
++#define SM5714_LEVEL_NUM 60
++#define SM5714_LEVEL_TORCH 11
++#define SM5714_HW_TIMEOUT 1600 /* ms */
++#define SM5714_DUTY_STEP 25
++
++#define VOLTAGE_DECREASE 0
++#define VOLTAGE_INCREASE 1
++#define VOLTAGE_NONE 2
++#define VOLTAGE_PRE_ON_DONE 3
++
++/* define mutex and work queue */
++static DEFINE_MUTEX(sm5714_mutex);
++static struct work_struct sm5714_work;
++static struct work_struct sm5714_voltage_work;
++
++static int volt_direction = VOLTAGE_NONE;
++/* define usage count */
++static int use_count;
++static int sm5714_current_level;
++
++/* platform data */
++struct sm5714_flashlight_platform_data {
++    int channel_num;
++    struct flashlight_device_id *dev_id;
++};
++
++
++static int sm5714_is_torch(int level)
++{
++    if (level > SM5714_LEVEL_TORCH)
++        return 0;
++
++    return 1;
++}
++
++static int sm5714_verify_level(int level)
++{
++    if (level < 0)
++        level = 0;
++    else if (level >= SM5714_LEVEL_NUM)
++        level = SM5714_LEVEL_NUM - 1;
++
++    return level;
++}
++
++/* set flashlight level */
++static void sm5714_set_level(int level)
++{
++    level = sm5714_verify_level(level);
++    sm5714_current_level = level;
++}
++
++static void sm5714_adjust_voltage()
++{
++    if(volt_direction == VOLTAGE_DECREASE) {
++        sm5714_fled_mode_ctrl(SM5714_FLED_MODE_PREPARE_FLASH, 0);
++        pr_info("[%s]%d Down Voltage set On \n" ,__func__,__LINE__);
++    }
++    else if(volt_direction == VOLTAGE_INCREASE) {
++        volt_direction = VOLTAGE_NONE;
++        sm5714_fled_mode_ctrl(SM5714_FLED_MODE_CLOSE_FLASH, 0);
++        pr_info("[%s]%d Down Voltage set Clear \n" ,__func__,__LINE__);
++    }
++}
++
++/******************************************************************************
++ * Timer and work queue
++ *****************************************************************************/
++static struct hrtimer sm5714_timer;
++static unsigned int sm5714_timeout_ms;
++
++static void sm5714_work_disable(struct work_struct *data)
++{
++    pr_debug("work queue callback\n");
++    sm5714_fled_mode_ctrl(SM5714_FLED_MODE_OFF, 0);
++}
++
++static enum hrtimer_restart sm5714_timer_func(struct hrtimer *timer)
++{
++    schedule_work(&sm5714_work);
++    volt_direction = VOLTAGE_INCREASE;
++    schedule_work(&sm5714_voltage_work);
++    return HRTIMER_NORESTART;
++}
++
++
++/******************************************************************************
++ * Flashlight operations
++ *****************************************************************************/
++static int sm5714_ioctl(unsigned int cmd, unsigned long arg)
++{
++    struct flashlight_dev_arg *fl_arg;
++    int channel;
++    ktime_t ktime;
++    unsigned int s;
++    unsigned int ns;
++
++    fl_arg = (struct flashlight_dev_arg *)arg;
++    channel = fl_arg->channel;
++
++    switch (cmd) {
++    case FLASH_IOC_SET_TIME_OUT_TIME_MS:
++        pr_debug("FLASH_IOC_SET_TIME_OUT_TIME_MS(%d): %d\n",
++                channel, (int)fl_arg->arg);
++        sm5714_timeout_ms = fl_arg->arg;
++        break;
++
++    case FLASH_IOC_SET_DUTY:
++        pr_debug("FLASH_IOC_SET_DUTY(%d): %d\n",
++                channel, (int)fl_arg->arg);
++        sm5714_set_level(fl_arg->arg);
++        break;
++
++    case FLASH_IOC_SET_ONOFF:
++        pr_debug("FLASH_IOC_SET_ONOFF(%d): %d\n",
++                channel, (int)fl_arg->arg);
++        if (fl_arg->arg == 1) {
++            if (sm5714_timeout_ms) {
++                s = sm5714_timeout_ms / 1000;
++                ns = sm5714_timeout_ms % 1000 * 1000000;
++                ktime = ktime_set(s, ns);
++                hrtimer_start(&sm5714_timer, ktime,
++                        HRTIMER_MODE_REL);
++            }
++            //0 based indexing for level
++            if(sm5714_is_torch(sm5714_current_level)) {
++                pr_debug("TORCH MODE");
++		sm5714_fled_mode_ctrl(SM5714_FLED_MODE_TORCH_FLASH, (sm5714_current_level + 1) * SM5714_DUTY_STEP);
++            }
++            else {
++                pr_debug("FLASH MODE");
++		sm5714_fled_mode_ctrl(SM5714_FLED_MODE_MAIN_FLASH, (sm5714_current_level + 1) * SM5714_DUTY_STEP);
++            }
++        } else {
++            sm5714_fled_mode_ctrl(SM5714_FLED_MODE_OFF, 0);
++            hrtimer_cancel(&sm5714_timer);
++            if(volt_direction == VOLTAGE_PRE_ON_DONE) {
++                volt_direction = VOLTAGE_INCREASE;
++                schedule_work(&sm5714_voltage_work);
++            }
++        }
++        break;
++    
++    case FLASH_IOC_PRE_ON:
++        pr_debug("FLASH_IOC_PRE_ON(%d)\n", channel);
++	if(volt_direction == VOLTAGE_DECREASE) {
++	    volt_direction = VOLTAGE_PRE_ON_DONE;
++	}
++        break;
++
++    case FLASH_IOC_GET_DUTY_NUMBER:
++        pr_debug("FLASH_IOC_GET_DUTY_NUMBER(%d)\n", channel);
++        fl_arg->arg = SM5714_LEVEL_NUM;
++        break;
++
++    case FLASH_IOC_GET_MAX_TORCH_DUTY:
++        pr_debug("FLASH_IOC_GET_MAX_TORCH_DUTY(%d)\n", channel);
++        fl_arg->arg = SM5714_LEVEL_TORCH - 1;
++        break;
++
++    case FLASH_IOC_GET_DUTY_CURRENT:
++        fl_arg->arg = sm5714_verify_level(fl_arg->arg);
++        pr_debug("FLASH_IOC_GET_DUTY_CURRENT(%d): %d\n",
++                channel, (int)fl_arg->arg);
++        fl_arg->arg = ((fl_arg->arg)+1) * SM5714_DUTY_STEP;
++        break;
++
++    case FLASH_IOC_GET_HW_TIMEOUT:
++        pr_debug("FLASH_IOC_GET_HW_TIMEOUT(%d)\n", channel);
++        fl_arg->arg = SM5714_HW_TIMEOUT;
++        break;
++
++    case FLASH_IOC_SET_SCENARIO:
++        pr_debug("FLASH_IOC_SET_SCENARIO(%d)\n", channel);
++        if(volt_direction == VOLTAGE_DECREASE) {
++            volt_direction = VOLTAGE_INCREASE;
++            schedule_work(&sm5714_voltage_work);
++        }
++        break;
++
++    case FLASH_IOC_SET_VOLTAGE:
++        pr_debug("FLASH_IOC_SET_VOLTAGE(%d)\n", channel);
++	volt_direction = VOLTAGE_DECREASE;
++	schedule_work(&sm5714_voltage_work);
++        break;
++
++    default:
++        pr_err("No such command and arg(%d): (%d, %d)\n",
++                channel, _IOC_NR(cmd), (int)fl_arg->arg);
++        return -ENOTTY;
++    }
++
++    return 0;
++}
++
++static int sm5714_open(void)
++{
++    /* Move to set driver for saving power */
++    return 0;
++}
++
++static int sm5714_release(void)
++{
++    /* Move to set driver for saving power */
++    return 0;
++}
++
++static int sm5714_set_driver(int set)
++{
++    /* set chip and usage count */
++    mutex_lock(&sm5714_mutex);
++    if (set) {
++        use_count++;
++        pr_debug("Set driver: %d\n", use_count);
++    } else {
++        use_count--;
++        if (!use_count)
++            sm5714_fled_mode_ctrl(SM5714_FLED_MODE_OFF, 0);
++        if (use_count < 0)
++            use_count = 0;
++        pr_debug("Unset driver: %d\n", use_count);
++    }
++    mutex_unlock(&sm5714_mutex);
++
++    return 0;
++}
++
++static ssize_t sm5714_strobe_store(struct flashlight_arg arg)
++{
++    sm5714_set_driver(1);
++    sm5714_set_level(arg.level);
++    sm5714_timeout_ms = 0;
++    sm5714_set_driver(0);
++
++    return 0;
++}
++
++static struct flashlight_operations sm5714_ops = {
++    sm5714_open,
++    sm5714_release,
++    sm5714_ioctl,
++    sm5714_strobe_store,
++    sm5714_set_driver
++};
++
++static int sm5714_parse_dt(struct device *dev,
++        struct sm5714_flashlight_platform_data *pdata)
++{
++    struct device_node *np, *cnp;
++    u32 decouple = 0;
++    int i = 0;
++
++    if (!dev || !dev->of_node || !pdata)
++        return -ENODEV;
++
++    np = dev->of_node;
++
++    pdata->channel_num = of_get_child_count(np);
++    if (!pdata->channel_num) {
++        pr_info("Parse no dt, node.\n");
++        return 0;
++    }
++    pr_info("Channel number(%d).\n", pdata->channel_num);
++
++    if (of_property_read_u32(np, "decouple", &decouple))
++        pr_info("Parse no dt, decouple.\n");
++
++    pdata->dev_id = devm_kzalloc(dev,
++            pdata->channel_num *
++            sizeof(struct flashlight_device_id),
++            GFP_KERNEL);
++    if (!pdata->dev_id)
++        return -ENOMEM;
++
++    for_each_child_of_node(np, cnp) {
++        if (of_property_read_u32(cnp, "type", &pdata->dev_id[i].type))
++            goto err_node_put;
++        if (of_property_read_u32(cnp, "ct", &pdata->dev_id[i].ct))
++            goto err_node_put;
++        if (of_property_read_u32(cnp, "part", &pdata->dev_id[i].part))
++            goto err_node_put;
++        snprintf(pdata->dev_id[i].name, FLASHLIGHT_NAME_SIZE,
++                SM5714_NAME);
++        pdata->dev_id[i].channel = i + 1;
++        pdata->dev_id[i].decouple = decouple;
++
++        pr_info("Parse dt (type,ct,part,name,channel,decouple)=(%d,%d,%d,%s,%d,%d).\n",
++                pdata->dev_id[i].type, pdata->dev_id[i].ct,
++                pdata->dev_id[i].part, pdata->dev_id[i].name,
++                pdata->dev_id[i].channel,
++                pdata->dev_id[i].decouple);
++        i++;
++    }
++
++    return 0;
++
++err_node_put:
++    of_node_put(cnp);
++    return -EINVAL;
++}
++
++/******************************************************************************
++ * Platform device and driver
++ *****************************************************************************/
++static int sm5714_probe(struct platform_device *pdev)
++{
++    struct sm5714_flashlight_platform_data *pdata = dev_get_platdata(&pdev->dev);
++    int err;
++    int i;
++
++    pr_debug("Probe start.\n");
++
++    if (!pdata) {
++        pdata = devm_kzalloc(&pdev->dev, sizeof(*pdata), GFP_KERNEL);
++        if (!pdata) {
++            err = -ENOMEM;
++            goto err_free;
++        }
++        pdev->dev.platform_data = pdata;
++        err = sm5714_parse_dt(&pdev->dev, pdata);
++        if (err)
++            goto err_free;
++    }
++
++    /* init work queue */
++    INIT_WORK(&sm5714_work, sm5714_work_disable);
++    INIT_WORK(&sm5714_voltage_work, sm5714_adjust_voltage);
++
++    /* init timer */
++    hrtimer_init(&sm5714_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
++    sm5714_timer.function = sm5714_timer_func;
++    sm5714_timeout_ms = SM5714_HW_TIMEOUT;
++
++    /* clear usage count */
++    use_count = 0;
++
++    /* register flashlight device */
++    if (pdata->channel_num) {
++        for (i = 0; i < pdata->channel_num; i++)
++            if (flashlight_dev_register_by_device_id(
++                        &pdata->dev_id[i],
++                        &sm5714_ops)) {
++                err = -EFAULT;
++                goto err_free;
++            }
++    } else {
++        if (flashlight_dev_register(SM5714_NAME, &sm5714_ops)) {
++            err = -EFAULT;
++            goto err_free;
++        }
++    }
++
++    pr_debug("Probe done.\n");
++    return 0;
++err_free:
++    return err;
++}
++
++static int sm5714_remove(struct platform_device *pdev)
++{
++    struct sm5714_flashlight_platform_data *pdata = dev_get_platdata(&pdev->dev);
++    int i;
++
++    pr_debug("Remove start.\n");
++
++    /* unregister flashlight device */
++    if (pdata && pdata->channel_num)
++        for (i = 0; i < pdata->channel_num; i++)
++            flashlight_dev_unregister_by_device_id(
++                    &pdata->dev_id[i]);
++    else
++        flashlight_dev_unregister(SM5714_NAME);
++
++    /* flush work queue */
++    flush_work(&sm5714_work);
++    flush_work(&sm5714_voltage_work);
++
++    pr_debug("Remove done.\n");
++
++    return 0;
++}
++
++#ifdef CONFIG_OF
++static const struct of_device_id sm5714_of_match[] = {
++    {.compatible = SM5714_DTNAME},
++    {},
++};
++MODULE_DEVICE_TABLE(of, sm5714_of_match);
++#else
++static struct platform_device sm5714_platform_device[] = {
++    {
++        .name = SM5714_NAME,
++        .id = 0,
++        .dev = {}
++    },
++    {}
++};
++MODULE_DEVICE_TABLE(platform, sm5714_platform_device);
++#endif
++
++static struct platform_driver sm5714_platform_driver = {
++    .probe = sm5714_probe,
++    .remove = sm5714_remove,
++    .driver = {
++        .name = SM5714_NAME,
++        .owner = THIS_MODULE,
++#ifdef CONFIG_OF
++        .of_match_table = sm5714_of_match,
++#endif
++    },
++};
++
++static int __init flashlight_sm5714_init(void)
++{
++    int ret;
++
++    pr_debug("Init start.\n");
++
++#ifndef CONFIG_OF
++    ret = platform_device_register(&sm5714_platform_device);
++    if (ret) {
++        pr_err("Failed to register platform device\n");
++        return ret;
++    }
++#else
++    ret = platform_driver_register(&sm5714_platform_driver);
++    if (ret) {
++        pr_err("Failed to register platform driver\n");
++        return ret;
++    }
++#endif
++
++    pr_debug("Init done.\n");
++
++    return 0;
++}
++
++static void __exit flashlight_sm5714_exit(void)
++{
++    pr_debug("Exit start.\n");
++
++    platform_driver_unregister(&sm5714_platform_driver);
++
++    pr_debug("Exit done.\n");
++}
++
++module_init(flashlight_sm5714_init);
++module_exit(flashlight_sm5714_exit);
++
++MODULE_LICENSE("GPL");
++MODULE_AUTHOR("Civashritt A B <ab.civa@samsung.com>");
++MODULE_DESCRIPTION("SAMSUNG SM5714 FlashLight Driver");
+diff --git a/drivers/misc/mediatek/flashlight/richtek/rt-flashlight.c b/drivers/misc/mediatek/flashlight/richtek/rt-flashlight.c
+index f4da164cb..694504c04 100644
+--- a/drivers/misc/mediatek/flashlight/richtek/rt-flashlight.c
++++ b/drivers/misc/mediatek/flashlight/richtek/rt-flashlight.c
+@@ -41,11 +41,6 @@ static ssize_t type_show(struct device *dev,
+ 				    struct device_attribute *attr, char *buf)
+ {
+ 	struct flashlight_device *flashlight_dev = to_flashlight_device(dev);
+-	int size = ARRAY_SIZE(flashlight_type_string);
+-
+-	if ((flashlight_dev->props.type < 0) ||
+-				(flashlight_dev->props.type >= size))
+-		return -EINVAL;
+ 
+ 	return scnprintf(buf, PAGE_SIZE, "%s\n",
+ 		       flashlight_type_string[flashlight_dev->props.type]);
+@@ -55,11 +50,6 @@ static ssize_t mode_show(struct device *dev,
+ 				    struct device_attribute *attr, char *buf)
+ {
+ 	struct flashlight_device *flashlight_dev = to_flashlight_device(dev);
+-	int size = ARRAY_SIZE(flashlight_mode_string);
+-
+-	if ((flashlight_dev->props.mode < 0) ||
+-				(flashlight_dev->props.mode >= size))
+-		return -EINVAL;
+ 
+ 	return scnprintf(buf, PAGE_SIZE, "%s\n",
+ 		       flashlight_mode_string[flashlight_dev->props.mode]);
+diff --git a/drivers/power/supply/power_supply_sysfs.c b/drivers/power/supply/power_supply_sysfs.c
+index 0e798940f..15b23e51c 100644
+--- a/drivers/power/supply/power_supply_sysfs.c
++++ b/drivers/power/supply/power_supply_sysfs.c
+@@ -42,23 +42,14 @@ static struct device_attribute power_supply_attrs[];
+ 
+ static const char * const power_supply_type_text[] = {
+ 	"Unknown", "Battery", "UPS", "Mains", "USB",
+-	"USB_DCP", "USB_CDP", "USB_ACA", "USB_C",
+-	"USB_PD", "USB_PD_DRP", "BrickID",
+-	"USB_HVDCP", "USB_HVDCP_3", "USB_HVDCP_3P5", "Wireless", "USB_FLOAT",
+-	"BMS", "Parallel", "Main", "USB_C_UFP", "USB_C_DFP",
+-	"Charge_Pump",
+-/* hs14 code for SR-AL6528A-01-245 by wenyaqi at 2022/10/02 start */
+-#if defined(CONFIG_HQ_PROJECT_O22) || defined(CONFIG_HQ_PROJECT_O8)
+-#ifndef HQ_FACTORY_BUILD	//ss version
+-	"MISC", "HV_WIRELESS", "PMA_WIRELESS", "CARDOCK", "UARTOFF", "OTG",
+-#endif
+-#endif
+-/* hs14 code for SR-AL6528A-01-245 by wenyaqi at 2022/10/02 end */
+-	/*HS03s for SR-AL5625-01-249 by wenyaqi at 20210425 start*/
+-	#ifdef CONFIG_AFC_CHARGER
+-	"AFC",
+-	#endif
+-	/*HS03s for SR-AL5625-01-249 by wenyaqi at 20210425 end*/
++	"USB_DCP", "USB_CDP", "USB_ACA", "BMS", "MISC",
++	"Wireless", "HV_Wireless", "PMA_Wireless", "CARDOCK", "UARTOFF", "OTG", "LAN_HUB",
++	"MHL_500", "MHL_900", "MHL_1500", "MHL_USB",
++	"SMART_OTG", "SMART_NOTG", "POWER_SHARING",
++	"HV_Mains", "HV_Mains_12V", "HV_Prepare_Mains", "HV_ERR", "MHL_USB_100", "MHL_2000",
++	"HV_Unknown", "MDOCK_TA", "HMT_CONNECTED", "HMT_CHARGE", "Wireless_Pack", "Wireless_Pack_TA",
++	"Wireless_Stand", "HV_Wireless_Stand", "PDIC", "HV_Mains_CHG_LIMIT",
++	"HV_QC20", "HV_QC30", "POGO"
+ };
+ 
+ static const char * const power_supply_usb_type_text[] = {
+@@ -70,22 +61,15 @@ static const char * const power_supply_status_text[] = {
+ 	"Unknown", "Charging", "Discharging", "Not charging", "Full"
+ };
+ 
+-/*HS03s for SR-AL5625-01-278 by wenyaqi at 20210427 start*/
+-#ifndef HQ_FACTORY_BUILD	//ss version
+ static const char * const power_supply_charge_type_text[] = {
+-	"Unknown", "N/A", "Trickle", "Fast", "Taper", "Slow"
++	"Unknown", "N/A", "Trickle", "Fast", "Slow", "Taper"
+ };
+-#else
+-static const char * const power_supply_charge_type_text[] = {
+-	"Unknown", "N/A", "Trickle", "Fast", "Taper"
+-};
+-#endif
+-/*HS03s for SR-AL5625-01-278 by wenyaqi at 20210427 end*/
+ 
+ static const char * const power_supply_health_text[] = {
+-	"Unknown", "Good", "Overheat", "Dead", "Over voltage",
+-	"Unspecified failure", "Cold", "Watchdog timer expire",
+-	"Safety timer expire", "Over current", "Warm", "Cool", "Hot"
++	"Unknown", "Good", "Overheat", "Warm", "Dead", "Over voltage",
++	"Unspecified failure", "Cold", "Cool",
++	"Watchdog timer expire", "Safety timer expire",
++	"Under voltage", "OverheatLimit"
+ };
+ 
+ static const char * const power_supply_technology_text[] = {
+@@ -124,35 +108,6 @@ static const char * const power_supply_typec_src_rp_text[] = {
+ 	"Rp-Default", "Rp-1.5A", "Rp-3A"
+ };
+ 
+-/* Tab A7 lite_U code for AX3565AU-313 by shanxinkai at 20240120 start */
+-#if defined(CONFIG_HQ_PROJECT_OT8) && (!defined(HQ_FACTORY_BUILD))
+-static char power_supply_protection_mode[32] = {
+-	"100"
+-};
+-#endif
+-/* Tab A7 lite_U code for AX3565AU-313 by shanxinkai at 20240120 end */
+-
+-/*hs04_u for  AL6398AU-178 by shixuanxuan at 20240117 start*/
+-#if defined(CONFIG_HQ_PROJECT_HS04) && (!defined(HQ_FACTORY_BUILD))
+-static char power_supply_protection_mode[32] = {
+-	"100"
+-};
+-#endif
+-/*hs04_u for  AL6398AU-178 by shixuanxuan at 20240117 end*/
+-
+-/* hs14 code for AL6528A-1055 by qiaodan at 2023/01/18 start */
+-#if defined(CONFIG_HQ_PROJECT_O22) || defined(CONFIG_HQ_PROJECT_O8) && (!defined(HQ_FACTORY_BUILD))
+-static char power_supply_batt_type[32] = {
+-	"Unknown"
+-};
+-/* hs14_u code for AL6528AU-252 by liufurong at 2024/01/11 start */
+-static char power_supply_protection_mode[32] = {
+-	"100"
+-};
+-/* hs14_u code for AL6528AU-252 by liufurong at 2024/01/11 end */
+-#endif
+-/* hs14 code for AL6528A-1055 by qiaodan at 2023/01/18 end */
+-
+ static ssize_t power_supply_show_usb_type(struct device *dev,
+ 					  enum power_supply_usb_type *usb_types,
+ 					  ssize_t num_usb_types,
+@@ -203,8 +158,7 @@ static ssize_t power_supply_show_property(struct device *dev,
+ 
+ 		if (ret < 0) {
+ 			if (ret == -ENODATA)
+-				dev_dbg_ratelimited(dev,
+-					"driver has no data for `%s' property\n",
++				dev_dbg(dev, "driver has no data for `%s' property\n",
+ 					attr->attr.name);
+ 			else if (ret != -ENODEV && ret != -EAGAIN)
+ 				dev_err_ratelimited(dev,
+@@ -287,102 +241,26 @@ static ssize_t power_supply_store_property(struct device *dev,
+ 	struct power_supply *psy = dev_get_drvdata(dev);
+ 	enum power_supply_property psp = attr - power_supply_attrs;
+ 	union power_supply_propval value;
+-	/*HS03s for SR-AL5625-01-277 by wenyaqi at 20210427 start*/
+-	#ifndef HQ_FACTORY_BUILD	//ss version
+-	int store_mode;
+-	#endif
+-	/*HS03s for SR-AL5625-01-277 by wenyaqi at 20210427 end*/
+-/* hs14 code for AL6528A-1055 by qiaodan at 2023/01/18 start */
+-/* Tab A7 lite_U code for AX3565AU-313 by shanxinkai at 20240120 start */
+-#if (defined(CONFIG_HQ_PROJECT_O22) || defined(CONFIG_HQ_PROJECT_OT8) || defined(CONFIG_HQ_PROJECT_HS04) || defined(CONFIG_HQ_PROJECT_O8)) && (!defined(HQ_FACTORY_BUILD))
+-/* Tab A7 lite_U code for AX3565AU-313 by shanxinkai at 20240120 end */
+-	char *type_str = NULL;
+-#endif
+-/* hs14 code for AL6528A-1055 by qiaodan at 2023/01/18 end */
+ 
+ 	switch (psp) {
+ 	case POWER_SUPPLY_PROP_STATUS:
+-		ret = match_string(power_supply_status_text, ARRAY_SIZE(power_supply_status_text), buf);
++		ret = sysfs_match_string(power_supply_status_text, buf);
+ 		break;
+ 	case POWER_SUPPLY_PROP_CHARGE_TYPE:
+-		ret = match_string(power_supply_charge_type_text, ARRAY_SIZE(power_supply_charge_type_text), buf);
++		ret = sysfs_match_string(power_supply_charge_type_text, buf);
+ 		break;
+ 	case POWER_SUPPLY_PROP_HEALTH:
+-		ret = match_string(power_supply_health_text, ARRAY_SIZE(power_supply_health_text), buf);
++		ret = sysfs_match_string(power_supply_health_text, buf);
+ 		break;
+ 	case POWER_SUPPLY_PROP_TECHNOLOGY:
+-		ret = match_string(power_supply_technology_text, ARRAY_SIZE(power_supply_technology_text), buf);
++		ret = sysfs_match_string(power_supply_technology_text, buf);
+ 		break;
+ 	case POWER_SUPPLY_PROP_CAPACITY_LEVEL:
+-		ret = match_string(power_supply_capacity_level_text, ARRAY_SIZE(power_supply_capacity_level_text), buf);
++		ret = sysfs_match_string(power_supply_capacity_level_text, buf);
+ 		break;
+ 	case POWER_SUPPLY_PROP_SCOPE:
+-		ret = match_string(power_supply_scope_text, ARRAY_SIZE(power_supply_scope_text), buf);
+-		break;
+-	/*hs04_u for  AL6398AU-178 by shixuanxuan at 20240117 start*/
+-	#if defined(CONFIG_HQ_PROJECT_HS04)
+-	case POWER_SUPPLY_PROP_BATT_FULL_CAPACITY:
+-		strncpy(power_supply_protection_mode, buf, count);
+-		power_supply_protection_mode[count] = '\0';
+-		type_str = power_supply_protection_mode;
+-		dev_info(dev, "power_supply_protection_mode= %s \n", type_str);
+-		value.strval = type_str;
++		ret = sysfs_match_string(power_supply_scope_text, buf);
+ 		break;
+-	#endif
+-	/*hs04_u for  AL6398AU-178 by shixuanxuan at 20240117 end*/
+-	/*HS03s for SR-AL5625-01-277 by wenyaqi at 20210427 start*/
+-#if defined(CONFIG_HQ_PROJECT_O22) || defined(CONFIG_HQ_PROJECT_O8)
+-	/* hs14 code for SR-AL6528A-01-244 by shanxinkai at 2022/11/04 start */
+-	#ifndef HQ_FACTORY_BUILD	//ss version
+-	case POWER_SUPPLY_PROP_STORE_MODE:
+-		if (sscanf(buf, "%10d\n", &store_mode) == 1) {
+-			ret = store_mode;
+-		} else
+-			ret = 0;
+-		dev_info(dev, "buf:%s store_mode:%d\n", buf, ret);
+-		break;
+-	/* hs14 code for AL6528A-1055 by qiaodan at 2023/01/18 start */
+-	case POWER_SUPPLY_PROP_BATT_TYPE:
+-		strncpy(power_supply_batt_type, buf, count);
+-		power_supply_batt_type[count] = '\0';
+-		type_str = power_supply_batt_type;
+-		dev_info(dev, "batt_type type_str= %s \n", type_str);
+-		break;
+-	/* hs14 code for AL6528A-1055 by qiaodan at 2023/01/18 end */
+-	/* hs14_u code for AL6528AU-252 by liufurong at 2024/01/11 start */
+-	case POWER_SUPPLY_PROP_BATT_FULL_CAPICITY:
+-		strncpy(power_supply_protection_mode, buf, count);
+-		power_supply_protection_mode[count] = '\0';
+-		type_str = power_supply_protection_mode;
+-		dev_info(dev, "power_supply_protection_mode= %s \n", type_str);
+-		break;
+-	/* hs14_u code for AL6528AU-252 by liufurong at 2024/01/11 end */
+-	#endif
+-	/* hs14 code for SR-AL6528A-01-244 by shanxinkai at 2022/11/04 end */
+-/* Tab A7 lite_U code for AX3565AU-313 by shanxinkai at 20240120 start */
+-#else
+-#if defined(CONFIG_HQ_PROJECT_OT8)
+-	#ifndef HQ_FACTORY_BUILD	//ss version
+-	case POWER_SUPPLY_PROP_BATT_FULL_CAPACITY:
+-		strncpy(power_supply_protection_mode, buf, count);
+-		power_supply_protection_mode[count] = '\0';
+-		type_str = power_supply_protection_mode;
+-		dev_info(dev, "power_supply_protection_mode= %s \n", type_str);
+-		break;
+-	#endif
+-/* Tab A7 lite_U code for AX3565AU-313 by shanxinkai at 20240120 end */
+-#endif
+-	#ifndef HQ_FACTORY_BUILD	//ss version
+-	case POWER_SUPPLY_PROP_STORE_MODE:
+-		if (sscanf(buf, "%10d\n", &store_mode) == 1) {
+-			ret = store_mode;
+-		} else
+-			ret = 0;
+-		dev_info(dev, "buf:%s store_mode:%d\n", buf, ret);
+-		break;
+-	#endif
+-#endif
+-	/*HS03s for SR-AL5625-01-277 by wenyaqi at 20210427 end*/
+ 	default:
+ 		ret = -EINVAL;
+ 	}
+@@ -401,19 +279,7 @@ static ssize_t power_supply_store_property(struct device *dev,
+ 		ret = long_val;
+ 	}
+ 
+-/* hs14 code for AL6528A-1055 by qiaodan at 2023/01/18 start */
+-/* Tab A7 lite_U code for AX3565AU-313 by shanxinkai at 20240120 start */
+-#if (defined(CONFIG_HQ_PROJECT_HS04) || defined(CONFIG_HQ_PROJECT_O22) || defined(CONFIG_HQ_PROJECT_O8) || defined(CONFIG_HQ_PROJECT_OT8)) && (!defined(HQ_FACTORY_BUILD))
+-/* Tab A7 lite_U code for AX3565AU-313 by shanxinkai at 20240120 end */
+-	if (type_str != NULL) {
+-		value.strval = type_str;
+-	} else {
+-		value.intval = ret;
+-	}
+-#else
+ 	value.intval = ret;
+-#endif
+-/* hs14 code for AL6528A-1055 by qiaodan at 2023/01/18 end */
+ 
+ 	ret = power_supply_set_property(psy, psp, &value);
+ 	if (ret < 0)
+@@ -428,199 +294,6 @@ static struct device_attribute power_supply_attrs[] = {
+ 	POWER_SUPPLY_ATTR(status),
+ 	POWER_SUPPLY_ATTR(charge_type),
+ 	POWER_SUPPLY_ATTR(health),
+-#if defined(CONFIG_HQ_PROJECT_HS03S)
+-	/*HS03s for SR-AL5625-01-249 by wenyaqi at 20210425 start*/
+-	#ifdef CONFIG_AFC_CHARGER
+-	POWER_SUPPLY_ATTR(hv_charger_status),
+-	POWER_SUPPLY_ATTR(afc_result),
+-	POWER_SUPPLY_ATTR(hv_disable),
+-	#endif
+-	/*HS03s for SR-AL5625-01-249 by wenyaqi at 20210425 end*/
+-	#ifndef HQ_FACTORY_BUILD	//ss version
+-	/* HS03s code for SR-AL5625-01-260 by shixuanxuan at 20210425 start */
+-	POWER_SUPPLY_ATTR(batt_protect),
+-	POWER_SUPPLY_ATTR(batt_protect_enable),
+-	/* HS03s code for SR-AL5625-01-260 by shixuanxuan at 20210425 end */
+-	/*HS03s for SR-AL5625-01-293 by wenyaqi at 20210426 start*/
+-	POWER_SUPPLY_ATTR(batt_current_ua_now),
+-	POWER_SUPPLY_ATTR(battery_cycle),
+-	/*HS03s for SR-AL5625-01-293 by wenyaqi at 20210426 end*/
+-	/*HS03s for SR-AL5625-01-276 by wenyaqi at 20210426 start*/
+-	POWER_SUPPLY_ATTR(batt_slate_mode),
+-	/*HS03s for SR-AL5625-01-276 by wenyaqi at 20210426 end*/
+-	/*HS03s for SR-AL5625-01-286 by wenyaqi at 20210426 start*/
+-	POWER_SUPPLY_ATTR(batt_misc_event),
+-	/*HS03s for SR-AL5625-01-286 by wenyaqi at 20210426 end*/
+-	/*HS03s for SR-AL5625-01-282 by wenyaqi at 20210426 start*/
+-	POWER_SUPPLY_ATTR(batt_current_event),
+-	/*HS03s for SR-AL5625-01-282 by wenyaqi at 20210426 end*/
+-	/*HS03s for SR-AL5625-01-277 by wenyaqi at 20210427 start*/
+-	POWER_SUPPLY_ATTR(store_mode),
+-	/*HS03s for SR-AL5625-01-277 by wenyaqi at 20210427 end*/
+-	#endif
+-	/*HS03s for SR-AL5625-01-272 by wenyaqi at 20210427 start*/
+-	#ifdef HQ_FACTORY_BUILD //factory version
+-	POWER_SUPPLY_ATTR(batt_cap_control),
+-	#endif
+-	/*HS03s for SR-AL5625-01-272 by wenyaqi at 20210427 end*/
+-	/*HS03s for AL5626TDEV-224 by liuhong at 20220921 start*/
+-	#ifndef HQ_FACTORY_BUILD
+-	POWER_SUPPLY_ATTR(batt_full_capacity),
+-	#endif
+-	/*HS03s for AL5626TDEV-224 by liuhong at 20220921 end*/
+-#elif defined(CONFIG_HQ_PROJECT_HS04)
+-	/*HS03s for SR-AL5625-01-249 by wenyaqi at 20210425 start*/
+-	#ifdef CONFIG_AFC_CHARGER
+-	POWER_SUPPLY_ATTR(hv_charger_status),
+-	POWER_SUPPLY_ATTR(afc_result),
+-	POWER_SUPPLY_ATTR(hv_disable),
+-	#endif
+-	/*HS03s for SR-AL5625-01-249 by wenyaqi at 20210425 end*/
+-	#ifndef HQ_FACTORY_BUILD	//ss version
+-	/* HS03s code for SR-AL5625-01-260 by shixuanxuan at 20210425 start */
+-	POWER_SUPPLY_ATTR(batt_protect),
+-	POWER_SUPPLY_ATTR(batt_protect_enable),
+-	/* HS03s code for SR-AL5625-01-260 by shixuanxuan at 20210425 end */
+-	/*HS03s for SR-AL5625-01-293 by wenyaqi at 20210426 start*/
+-	POWER_SUPPLY_ATTR(batt_current_ua_now),
+-	POWER_SUPPLY_ATTR(battery_cycle),
+-	/*HS03s for SR-AL5625-01-293 by wenyaqi at 20210426 end*/
+-	/*HS03s for SR-AL5625-01-276 by wenyaqi at 20210426 start*/
+-	POWER_SUPPLY_ATTR(batt_slate_mode),
+-	/*HS03s for SR-AL5625-01-276 by wenyaqi at 20210426 end*/
+-	/*HS03s for SR-AL5625-01-286 by wenyaqi at 20210426 start*/
+-	POWER_SUPPLY_ATTR(batt_misc_event),
+-	/*HS03s for SR-AL5625-01-286 by wenyaqi at 20210426 end*/
+-	/*HS03s for SR-AL5625-01-282 by wenyaqi at 20210426 start*/
+-	POWER_SUPPLY_ATTR(batt_current_event),
+-	/*HS03s for SR-AL5625-01-282 by wenyaqi at 20210426 end*/
+-	/*HS03s for SR-AL5625-01-277 by wenyaqi at 20210427 start*/
+-	POWER_SUPPLY_ATTR(store_mode),
+-	/*HS03s for SR-AL5625-01-277 by wenyaqi at 20210427 end*/
+-	#endif
+-	/*HS03s for SR-AL5625-01-272 by wenyaqi at 20210427 start*/
+-	#ifdef HQ_FACTORY_BUILD //factory version
+-	POWER_SUPPLY_ATTR(batt_cap_control),
+-	#endif
+-	/*HS03s for SR-AL5625-01-272 by wenyaqi at 20210427 end*/
+-	/* HS04_T for DEAL6398A-1879 by shixuanxuan at 20221012 start */
+-#ifndef HQ_FACTORY_BUILD
+-	POWER_SUPPLY_ATTR(batt_full_capacity),
+-	/*hs04_u for  AL6398AU-178 by shixuanxuan at 20240117 start*/
+-	POWER_SUPPLY_ATTR(batt_soc_rechg),
+-	/*hs04_u for  AL6398AU-178 by shixuanxuan at 20240117 end*/
+-#endif
+-	POWER_SUPPLY_ATTR(shipmode),
+-	POWER_SUPPLY_ATTR(shipmode_reg),
+-	/* HS04_T for DEAL6398A-1879 by shixuanxuan at 20221012 end*/
+-#elif defined(CONFIG_HQ_PROJECT_OT8)
+-	/*TabA7 Lite  code for SR-AX3565-01-108 by gaoxugang at 20201124 start*/
+-	#if !defined(HQ_FACTORY_BUILD)
+-	POWER_SUPPLY_ATTR(batt_slate_mode),
+-	#endif
+-	/*TabA7 Lite  code for SR-AX3565-01-108 by gaoxugang at 20201124 end*/
+-	/*TabA7 Lite  code for SR-AX3565-01-109 by gaoxugang at 20201124 start*/
+-	#if !defined(HQ_FACTORY_BUILD)
+-	POWER_SUPPLY_ATTR(store_mode),
+-	#endif
+-	/*TabA7 Lite  code for SR-AX3565-01-109 by gaoxugang at 20201124 end*/
+-	/*TabA7 Lite  code for SR-AX3565-01-110 by gaoxugang at 20201124 start*/
+-	#if !defined(HQ_FACTORY_BUILD)
+-	POWER_SUPPLY_ATTR(batt_misc_event),
+-	#endif
+-	/*TabA7 Lite  code for SR-AX3565-01-110 by gaoxugang at 20201124 end*/
+-	/* AX3565 for SR-AX3565-01-737 add battery protect function by shixuanxuan at 2021/01/13 start */
+-	#if !defined(HQ_FACTORY_BUILD)
+-	POWER_SUPPLY_ATTR(batt_protect),
+-	POWER_SUPPLY_ATTR(batt_protect_enable),
+-	#endif
+-	/* AX3565 for SR-AX3565-01-737 add battery protect function by shixuanxuan at 2021/01/13 end */
+-	/*TabA7 Lite  code for SR-AX3565-01-113 by gaoxugang at 20201124 start*/
+-	#if !defined(HQ_FACTORY_BUILD)
+-	POWER_SUPPLY_ATTR(batt_current_event),
+-	#endif
+-	/*TabA7 Lite  code for SR-AX3565-01-113 by gaoxugang at 20201124 end*/
+-	/*TabA7 Lite code for OT8-106 add afc charger driver by wenyaqi at 20201210 start*/
+-	#ifdef CONFIG_AFC_CHARGER
+-	POWER_SUPPLY_ATTR(hv_charger_status),
+-	POWER_SUPPLY_ATTR(afc_result),
+-	POWER_SUPPLY_ATTR(hv_disable),
+-	#endif
+-	/*TabA7 Lite code for OT8-106 add afc charger driver by wenyaqi at 20201210 start*/
+-	/*TabA7 Lite code for SR-AX3565-01-124 Import battery aging by wenyaqi at 20201221 start*/
+-	#ifndef HQ_FACTORY_BUILD	//ss version
+-	POWER_SUPPLY_ATTR(batt_current_ua_now),
+-	POWER_SUPPLY_ATTR(battery_cycle),
+-	#endif
+-	/*TabA7 Lite code for SR-AX3565-01-124 Import battery aging by wenyaqi at 20201221 end*/
+-	/*TabA7 Lite code for OT8-739 discharging over 80 by wenyaqi at 20210104 start*/
+-	#ifdef HQ_FACTORY_BUILD //factory version
+-	POWER_SUPPLY_ATTR(batt_cap_control),
+-	#endif
+-	/*TabA7 Lite code for OT8-739 discharging over 80 by wenyaqi at 20210104 end*/
+-	/* TabA7 Lite code for OT8-5454 by shixuanxuan at 20220404 start */
+-	#ifndef HQ_FACTORY_BUILD
+-	POWER_SUPPLY_ATTR(batt_full_capacity),
+-	/* Tab A7 lite_U code for AX3565AU-313 by shanxinkai at 20240120 start */
+-	POWER_SUPPLY_ATTR(batt_soc_rechg),
+-	/* Tab A7 lite_U code for AX3565AU-313 by shanxinkai at 20240120 end */
+-	#endif
+-	/* TabA7 Lite code for OT8-5454 by shixuanxuan at 20220404 end */
+-	/* hs14 code for SR-AL6528A-01-259 by zhouyuhang at 2022/09/15 start*/
+-#elif defined(CONFIG_HQ_PROJECT_O22) || defined(CONFIG_HQ_PROJECT_O8)
+-	POWER_SUPPLY_ATTR(shipmode),
+-	POWER_SUPPLY_ATTR(shipmode_reg),
+-	/* hs14 code for SR-AL6528A-01-259 by zhouyuhang at 2022/09/15 end*/
+-	/* hs14 code for  SR-AL6528A-01-339 by shanxinkai at 2022/09/30 start*/
+-	POWER_SUPPLY_ATTR(charge_status),
+-	/* hs14 code for  SR-AL6528A-01-339 by shanxinkai at 2022/09/30 end*/
+-	/* hs14 code for SR-AL6528A-445 by shanxinkai at 2022/10/28 start */
+-	POWER_SUPPLY_ATTR(dump_charger_ic),
+-	/* hs14 code for SR-AL6528A-445 by shanxinkai at 2022/10/28 end */
+-/* hs14 code for SR-AL6528A-01-321 by gaozhengwei at 2022/09/22 start */
+-#ifdef CONFIG_AFC_CHARGER
+-	POWER_SUPPLY_ATTR(hv_charger_status),
+-	POWER_SUPPLY_ATTR(afc_result),
+-	POWER_SUPPLY_ATTR(hv_disable),
+-#endif
+-/* hs14 code for SR-AL6528A-01-321 by gaozhengwei at 2022/09/22 end */
+-#ifndef HQ_FACTORY_BUILD
+-	/* hs14 code for SR-AL6528A-01-338 | SR-AL6528A-01-337 by chengyuanhang at 2022/10/08 start */
+-	POWER_SUPPLY_ATTR(battery_cycle),
+-	/* hs14_u code for AL6528AU-247 by liufurong at 20240123 start */
+-	POWER_SUPPLY_ATTR(battery_cycle_debug),
+-	/* hs14_u code for AL6528AU-247 by liufurong at 20240123 end */
+-	POWER_SUPPLY_ATTR(batt_current_ua_now),
+-	/* hs14 code for SR-AL6528A-01-338 | SR-AL6528A-01-337 by chengyuanhang at 2022/10/08 end */
+-	/* hs14 code for SR-AL6528A-01-346 by zhouyuhang at 2022/10/11 start*/
+-	POWER_SUPPLY_ATTR(batt_current_event),
+-	/* hs14 code for SR-AL6528A-01-346 by zhouyuhang at 2022/10/11 end*/
+-	/* hs14 code for SR-AL6528A-01-261 | SR-AL6528A-01-343 by chengyuanhang at 2022/10/11 start */
+-	POWER_SUPPLY_ATTR(batt_full_capacity),
+-	/* hs14_u code for AL6528AU-252 by liufurong at 2024/01/11 start */
+-	POWER_SUPPLY_ATTR(batt_soc_rechg),
+-	/* hs14_u code for AL6528AU-252 by liufurong at 2024/01/11 end*/
+-	POWER_SUPPLY_ATTR(batt_misc_event),
+-	/* hs14 code for SR-AL6528A-01-261 | SR-AL6528A-01-343 by chengyuanhang at 2022/10/11 end */
+-	/* hs14 code for SR-AL6528A-01-242 by shanxinkai at 2022/10/12 start */
+-	POWER_SUPPLY_ATTR(batt_slate_mode),
+-	/* hs14 code for SR-AL6528A-01-242 by shanxinkai at 2022/10/12 end */
+-	/* hs14 code for SR-AL6528A-01-244 by shanxinkai at 2022/11/04 start */
+-	POWER_SUPPLY_ATTR(store_mode),
+-	/* hs14 code for SR-AL6528A-01-244 by shanxinkai at 2022/11/04 end */
+-	/* hs14 code for AL6528A-1055 by qiaodan at 2023/01/18 start */
+-	POWER_SUPPLY_ATTR(batt_temp),
+-	POWER_SUPPLY_ATTR(batt_discharge_level),
+-	/* hs14 code for AL6528A-1055 by qiaodan at 2023/01/18 end */
+-#endif
+-/* hs14 code for SR-AL6528A-01-244 by shanxinkai at 2022/11/04 start */
+-#ifdef HQ_FACTORY_BUILD
+-	POWER_SUPPLY_ATTR(batt_cap_control),
+-#endif
+-/* hs14 code for SR-AL6528A-01-244 by shanxinkai at 2022/11/04 end */
+-#else
+-	// no add new power_supply
+-#endif
+ 	POWER_SUPPLY_ATTR(present),
+ 	POWER_SUPPLY_ATTR(online),
+ 	POWER_SUPPLY_ATTR(authentic),
+@@ -637,6 +310,7 @@ static struct device_attribute power_supply_attrs[] = {
+ 	POWER_SUPPLY_ATTR(current_max),
+ 	POWER_SUPPLY_ATTR(current_now),
+ 	POWER_SUPPLY_ATTR(current_avg),
++	POWER_SUPPLY_ATTR(current_full),
+ 	POWER_SUPPLY_ATTR(current_boot),
+ 	POWER_SUPPLY_ATTR(power_now),
+ 	POWER_SUPPLY_ATTR(power_avg),
+@@ -647,6 +321,9 @@ static struct device_attribute power_supply_attrs[] = {
+ 	POWER_SUPPLY_ATTR(charge_now),
+ 	POWER_SUPPLY_ATTR(charge_avg),
+ 	POWER_SUPPLY_ATTR(charge_counter),
++	POWER_SUPPLY_ATTR(charge_otg_control),
++	POWER_SUPPLY_ATTR(charge_powered_otg_control),
++	POWER_SUPPLY_ATTR(charge_temp),
+ 	POWER_SUPPLY_ATTR(constant_charge_current),
+ 	POWER_SUPPLY_ATTR(constant_charge_current_max),
+ 	POWER_SUPPLY_ATTR(constant_charge_voltage),
+@@ -838,9 +515,11 @@ static struct device_attribute power_supply_attrs[] = {
+ 	POWER_SUPPLY_ATTR(parallel_output_mode),
+ 	POWER_SUPPLY_ATTR(alignment),
+ 	POWER_SUPPLY_ATTR(moisture_detection_enabled),
+-	POWER_SUPPLY_ATTR(cc_toggle_enable),
+ 	POWER_SUPPLY_ATTR(fg_type),
+-	POWER_SUPPLY_ATTR(charger_status),
++	POWER_SUPPLY_ATTR(fuelgauge_reset),
++	POWER_SUPPLY_ATTR(usbpd_reset),
++	POWER_SUPPLY_ATTR(factory_mode),
++	POWER_SUPPLY_ATTR(pd_support),
+ 	/* Local extensions of type int64_t */
+ 	POWER_SUPPLY_ATTR(charge_counter_ext),
+ 	POWER_SUPPLY_ATTR(charge_charger_state),
+@@ -849,21 +528,26 @@ static struct device_attribute power_supply_attrs[] = {
+ 	POWER_SUPPLY_ATTR(ptmc_id),
+ 	POWER_SUPPLY_ATTR(manufacturer),
+ 	POWER_SUPPLY_ATTR(battery_type),
+-#if defined(CONFIG_HQ_PROJECT_O22) || defined(CONFIG_HQ_PROJECT_O8)
+-	/* hs14 code for SR-AL6528A-01-258 by shanxinkai at 2022/09/13 start */
+-	POWER_SUPPLY_ATTR(chg_info),
+-	POWER_SUPPLY_ATTR(tcpc_info),
+-	/* hs14 code for SR-AL6528A-01-258 by shanxinkai at 2022/09/13 end */
+-	/* hs14 code for AL6528A-1055 by qiaodan at 2023/01/18 start */
+-#ifndef HQ_FACTORY_BUILD	//ss version
+-	POWER_SUPPLY_ATTR(batt_type),
+-#endif
+-	/* hs14 code for AL6528A-1055 by qiaodan at 2023/01/18 end */
+-#else
+-	// no add new power_supply
+-#endif
+ 	POWER_SUPPLY_ATTR(cycle_counts),
+ 	POWER_SUPPLY_ATTR(serial_number),
++	POWER_SUPPLY_ATTR(afc_charger_mode),
++	POWER_SUPPLY_ATTR(vchgin),
++	POWER_SUPPLY_ATTR(vwcin),
++	POWER_SUPPLY_ATTR(vbyp),
++	POWER_SUPPLY_ATTR(vsys),
++	POWER_SUPPLY_ATTR(vbat),
++	POWER_SUPPLY_ATTR(vgpadc),
++	POWER_SUPPLY_ATTR(vcc1),
++	POWER_SUPPLY_ATTR(vcc2),
++	POWER_SUPPLY_ATTR(ichgin),
++	POWER_SUPPLY_ATTR(iwcin),
++	POWER_SUPPLY_ATTR(iotg),
++	POWER_SUPPLY_ATTR(itx),
++	POWER_SUPPLY_ATTR(co_enable),
++	POWER_SUPPLY_ATTR(rr_enable),
++	POWER_SUPPLY_ATTR(pm_factory),
++	POWER_SUPPLY_ATTR(tdie),
++	POWER_SUPPLY_ATTR(fast_iavg),
+ };
+ 
+ static struct attribute *
+diff --git a/include/linux/power_supply.h b/include/linux/power_supply.h
+index c20ea973c..3b80bb08f 100644
+--- a/include/linux/power_supply.h
++++ b/include/linux/power_supply.h
+@@ -39,30 +39,8 @@ enum {
+ 	POWER_SUPPLY_STATUS_DISCHARGING,
+ 	POWER_SUPPLY_STATUS_NOT_CHARGING,
+ 	POWER_SUPPLY_STATUS_FULL,
+-	POWER_SUPPLY_STATUS_CMD_DISCHARGING,
+ };
+ 
+-/*P231128-06029 */
+-/* HS04_U/HS14_U/TabA7 Lite U for P231128-06029 by liufurong at 20231204 start */
+-enum sec_battery_slate_mode {
+-	SEC_SLATE_OFF = 0,
+-	SEC_SLATE_MODE,
+-	SEC_SMART_SWITCH_SLATE,
+-	SEC_SMART_SWITCH_SRC,
+-};
+-/* HS04_U/HS14_U/TabA7 Lite U for P231128-06029 by liufurong at 20231204 end */
+-
+-/*HS03s for SR-AL5625-01-278 by wenyaqi at 20210427 start*/
+-#ifndef HQ_FACTORY_BUILD	//ss version
+-enum {
+-	POWER_SUPPLY_CHARGE_TYPE_UNKNOWN = 0,
+-	POWER_SUPPLY_CHARGE_TYPE_NONE,
+-	POWER_SUPPLY_CHARGE_TYPE_TRICKLE,
+-	POWER_SUPPLY_CHARGE_TYPE_FAST,
+-	POWER_SUPPLY_CHARGE_TYPE_TAPER,
+-	POWER_SUPPLY_CHARGE_TYPE_SLOW,
+-};
+-#else
+ enum {
+ 	POWER_SUPPLY_CHARGE_TYPE_UNKNOWN = 0,
+ 	POWER_SUPPLY_CHARGE_TYPE_NONE,
+@@ -71,23 +49,19 @@ enum {
+ 	POWER_SUPPLY_CHARGE_TYPE_SLOW,
+ 	POWER_SUPPLY_CHARGE_TYPE_TAPER,
+ };
+-#endif
+-/*HS03s for SR-AL5625-01-278 by wenyaqi at 20210427 end*/
+ 
+ enum {
+ 	POWER_SUPPLY_HEALTH_UNKNOWN = 0,
+ 	POWER_SUPPLY_HEALTH_GOOD,
+ 	POWER_SUPPLY_HEALTH_OVERHEAT,
++	POWER_SUPPLY_HEALTH_WARM,
+ 	POWER_SUPPLY_HEALTH_DEAD,
+ 	POWER_SUPPLY_HEALTH_OVERVOLTAGE,
+ 	POWER_SUPPLY_HEALTH_UNSPEC_FAILURE,
+ 	POWER_SUPPLY_HEALTH_COLD,
++	POWER_SUPPLY_HEALTH_COOL,
+ 	POWER_SUPPLY_HEALTH_WATCHDOG_TIMER_EXPIRE,
+ 	POWER_SUPPLY_HEALTH_SAFETY_TIMER_EXPIRE,
+-	POWER_SUPPLY_HEALTH_OVERCURRENT,
+-	POWER_SUPPLY_HEALTH_WARM,
+-	POWER_SUPPLY_HEALTH_COOL,
+-	POWER_SUPPLY_HEALTH_HOT,
+ 	POWER_SUPPLY_HEALTH_UNDERVOLTAGE,
+ 	POWER_SUPPLY_HEALTH_OVERHEATLIMIT,
+ 	POWER_SUPPLY_HEALTH_MAX,
+@@ -201,197 +175,6 @@ enum power_supply_property {
+ 	POWER_SUPPLY_PROP_STATUS = 0,
+ 	POWER_SUPPLY_PROP_CHARGE_TYPE,
+ 	POWER_SUPPLY_PROP_HEALTH,
+-#if defined(CONFIG_HQ_PROJECT_HS03S)
+-	/*HS03s for SR-AL5625-01-249 by wenyaqi at 20210425 start*/
+-	#ifdef CONFIG_AFC_CHARGER
+-	POWER_SUPPLY_PROP_HV_CHARGER_STATUS,
+-	POWER_SUPPLY_PROP_AFC_RESULT,
+-	POWER_SUPPLY_PROP_HV_DISABLE,
+-	#endif
+-	/*HS03s for SR-AL5625-01-249 by wenyaqi at 20210425 end*/
+-	#ifndef HQ_FACTORY_BUILD	//ss version
+-	/* HS03s code for SR-AL5625-01-260 by shixuanxuan at 20210425 start */
+-	POWER_SUPPLY_PROP_BATT_PROTECT,
+-	POWER_SUPPLY_PROP_BATT_PROTECT_ENABLE,
+-	/* HS03s code for SR-AL5625-01-260 by shixuanxuan at 20210425 end */
+-	/*HS03s for SR-AL5625-01-293 by wenyaqi at 20210426 start*/
+-	POWER_SUPPLY_PROP_BATT_CURRENT_UA_NOW,
+-	POWER_SUPPLY_PROP_BATTERY_CYCLE,
+-	/*HS03s for SR-AL5625-01-293 by wenyaqi at 20210426 end*/
+-	/*HS03s for SR-AL5625-01-276 by wenyaqi at 20210426 start*/
+-	POWER_SUPPLY_PROP_BATT_SLATE_MODE,
+-	/*HS03s for SR-AL5625-01-276 by wenyaqi at 20210426 end*/
+-	/*HS03s for SR-AL5625-01-286 by wenyaqi at 20210426 start*/
+-	POWER_SUPPLY_PROP_BATT_MISC_EVENT,
+-	/*HS03s for SR-AL5625-01-286 by wenyaqi at 20210426 end*/
+-	/*HS03s for SR-AL5625-01-282 by wenyaqi at 20210426 start*/
+-	POWER_SUPPLY_PROP_BATT_CURRENT_EVENT,
+-	/*HS03s for SR-AL5625-01-282 by wenyaqi at 20210426 end*/
+-	/*HS03s for SR-AL5625-01-277 by wenyaqi at 20210427 start*/
+-	POWER_SUPPLY_PROP_STORE_MODE,
+-	/*HS03s for SR-AL5625-01-277 by wenyaqi at 20210427 end*/
+-	#endif
+-	/*HS03s for SR-AL5625-01-272 by wenyaqi at 20210427 start*/
+-	#ifdef HQ_FACTORY_BUILD //factory version
+-	POWER_SUPPLY_PROP_BATT_CAP_CONTROL,
+-	#endif
+-	/*HS03s for SR-AL5625-01-272 by wenyaqi at 20210427 end*/
+-	/*HS03s for AL5626TDEV-224 by liuhong at 20220921 start*/
+-	#ifndef HQ_FACTORY_BUILD
+-	POWER_SUPPLY_PROP_BATT_FULL_CAPACITY,
+-	#endif
+-	/*HS03s for AL5626TDEV-224 by liuhong at 20220921 end*/
+-#elif defined(CONFIG_HQ_PROJECT_HS04)
+-	/*HS03s for SR-AL5625-01-249 by wenyaqi at 20210425 start*/
+-	#ifdef CONFIG_AFC_CHARGER
+-	POWER_SUPPLY_PROP_HV_CHARGER_STATUS,
+-	POWER_SUPPLY_PROP_AFC_RESULT,
+-	POWER_SUPPLY_PROP_HV_DISABLE,
+-	#endif
+-	/*HS03s for SR-AL5625-01-249 by wenyaqi at 20210425 end*/
+-	#ifndef HQ_FACTORY_BUILD	//ss version
+-	/* HS03s code for SR-AL5625-01-260 by shixuanxuan at 20210425 start */
+-	POWER_SUPPLY_PROP_BATT_PROTECT,
+-	POWER_SUPPLY_PROP_BATT_PROTECT_ENABLE,
+-	/* HS03s code for SR-AL5625-01-260 by shixuanxuan at 20210425 end */
+-	/*HS03s for SR-AL5625-01-293 by wenyaqi at 20210426 start*/
+-	POWER_SUPPLY_PROP_BATT_CURRENT_UA_NOW,
+-	POWER_SUPPLY_PROP_BATTERY_CYCLE,
+-	/*HS03s for SR-AL5625-01-293 by wenyaqi at 20210426 end*/
+-	/*HS03s for SR-AL5625-01-276 by wenyaqi at 20210426 start*/
+-	POWER_SUPPLY_PROP_BATT_SLATE_MODE,
+-	/*HS03s for SR-AL5625-01-276 by wenyaqi at 20210426 end*/
+-	/*HS03s for SR-AL5625-01-286 by wenyaqi at 20210426 start*/
+-	POWER_SUPPLY_PROP_BATT_MISC_EVENT,
+-	/*HS03s for SR-AL5625-01-286 by wenyaqi at 20210426 end*/
+-	/*HS03s for SR-AL5625-01-282 by wenyaqi at 20210426 start*/
+-	POWER_SUPPLY_PROP_BATT_CURRENT_EVENT,
+-	/*HS03s for SR-AL5625-01-282 by wenyaqi at 20210426 end*/
+-	/*HS03s for SR-AL5625-01-277 by wenyaqi at 20210427 start*/
+-	POWER_SUPPLY_PROP_STORE_MODE,
+-	/*HS03s for SR-AL5625-01-277 by wenyaqi at 20210427 end*/
+-	#endif
+-	/*HS03s for SR-AL5625-01-272 by wenyaqi at 20210427 start*/
+-	#ifdef HQ_FACTORY_BUILD //factory version
+-	POWER_SUPPLY_PROP_BATT_CAP_CONTROL,
+-	#endif
+-	/*HS03s for SR-AL5625-01-272 by wenyaqi at 20210427 end*/
+-	/* HS04_T for DEAL6398A-1879 by shixuanxuan at 20221012 start */
+-#ifndef HQ_FACTORY_BUILD
+-	POWER_SUPPLY_PROP_BATT_FULL_CAPACITY,
+-	/*hs04_u for  AL6398AU-178 by shixuanxuan at 20240117 start*/
+-	POWER_SUPPLY_PROP_BATT_SOC_RECHG,
+-	/*hs04_u for  AL6398AU-178 by shixuanxuan at 20240117 end*/
+-#endif
+-	POWER_SUPPLY_PROP_SHIPMODE,
+-	POWER_SUPPLY_PROP_SHIPMODE_REG,
+-	/* HS04_T for DEAL6398A-1879 by shixuanxuan at 20221012 end*/
+-#elif defined(CONFIG_HQ_PROJECT_OT8)
+-	/*TabA7 Lite  code for SR-AX3565-01-108 by gaoxugang at 20201124 start*/
+-	#if !defined(HQ_FACTORY_BUILD)
+-	POWER_SUPPLY_PROP_BATT_SLATE_MODE,
+-	#endif
+-	/*TabA7 Lite  code for SR-AX3565-01-108 by gaoxugang at 20201124 end*/
+-	/*TabA7 Lite  code for SR-AX3565-01-109 by gaoxugang at 20201124 start*/
+-	#if !defined(HQ_FACTORY_BUILD)
+-	POWER_SUPPLY_PROP_STORE_MODE,
+-	#endif
+-	/*TabA7 Lite  code for SR-AX3565-01-109 by gaoxugang at 20201124 end*/
+-	/*TabA7 Lite  code for SR-AX3565-01-110 by gaoxugang at 20201124 start*/
+-	#if !defined(HQ_FACTORY_BUILD)
+-	POWER_SUPPLY_PROP_BATT_MISC_EVENT,
+-	#endif
+-	/*TabA7 Lite  code for SR-AX3565-01-110 by gaoxugang at 20201124 end*/
+-	/* AX3565 for SR-AX3565-01-737 add battery protect function by shixuanxuan at 2021/01/13 start */
+-	#if !defined(HQ_FACTORY_BUILD)
+-	POWER_SUPPLY_PROP_BATT_PROTECT,
+-	POWER_SUPPLY_PROP_BATT_PROTECT_ENABLE,
+-	#endif
+-	/* AX3565 for SR-AX3565-01-737 add battery protect function by shixuanxuan at 2021/01/13 end */
+-	/*TabA7 Lite  code for SR-AX3565-01-113 by gaoxugang at 20201124 start*/
+-	#if !defined(HQ_FACTORY_BUILD)
+-	POWER_SUPPLY_PROP_BATT_CURRENT_EVENT,
+-	#endif
+-	/*TabA7 Lite  code for SR-AX3565-01-113 by gaoxugang at 20201124 end*/
+-	/*TabA7 Lite code for OT8-106 add afc charger driver by wenyaqi at 20201210 start*/
+-	#ifdef CONFIG_AFC_CHARGER
+-	POWER_SUPPLY_PROP_HV_CHARGER_STATUS,
+-	POWER_SUPPLY_PROP_AFC_RESULT,
+-	POWER_SUPPLY_PROP_HV_DISABLE,
+-	#endif
+-	/*TabA7 Lite code for OT8-106 add afc charger driver by wenyaqi at 20201210 end*/
+-	/*TabA7 Lite code for SR-AX3565-01-124 Import battery aging by wenyaqi at 20201221 start*/
+-	#ifndef HQ_FACTORY_BUILD	//ss version
+-	POWER_SUPPLY_PROP_BATT_CURRENT_UA_NOW,
+-	POWER_SUPPLY_PROP_BATTERY_CYCLE,
+-	#endif
+-	/*TabA7 Lite code for SR-AX3565-01-124 Import battery aging by wenyaqi at 20201221 end*/
+-	/*TabA7 Lite code for OT8-739 discharging over 80 by wenyaqi at 20210104 start*/
+-	#ifdef HQ_FACTORY_BUILD //factory version
+-	POWER_SUPPLY_PROP_BATT_CAP_CONTROL,
+-	#endif
+-	/*TabA7 Lite code for OT8-739 discharging over 80 by wenyaqi at 20210104 end*/
+-        #ifndef HQ_FACTORY_BUILD
+-	POWER_SUPPLY_PROP_BATT_FULL_CAPACITY,
+-	/* Tab A7 lite_U code for AX3565AU-313 by shanxinkai at 20240120 start */
+-	POWER_SUPPLY_PROP_BATT_SOC_RECHG,
+-	/* Tab A7 lite_U code for AX3565AU-313 by shanxinkai at 20240120 end */
+-        #endif
+-#elif defined(CONFIG_HQ_PROJECT_O22) || defined(CONFIG_HQ_PROJECT_O8)
+-	/* hs14 code for  SR-AL6528A-01-259 by zhouyuhang at 2022/09/15 start*/
+-	POWER_SUPPLY_PROP_SHIPMODE,
+-	POWER_SUPPLY_PROP_SHIPMODE_REG,
+-	/* hs14 code for  SR-AL6528A-01-259 by zhouyuhang at 2022/09/15 end*/
+-	/* hs14 code for  SR-AL6528A-01-339 by shanxinkai at 20220930 start*/
+-	POWER_SUPPLY_PROP_CHARGE_STATUS,
+-	/* hs14 code for  SR-AL6528A-01-339 by shanxinkai at 20220930 end*/
+-	/* hs14 code for SR-AL6528A-445 by shanxinkai at 2022/10/28 start */
+-	POWER_SUPPLY_PROP_DUMP_CHARGER_IC,
+-	/* hs14 code for SR-AL6528A-445 by shanxinkai at 2022/10/28 end */
+-/* hs14 code for SR-AL6528A-01-321 by gaozhengwei at 2022/09/22 start */
+-#ifdef CONFIG_AFC_CHARGER
+-	POWER_SUPPLY_PROP_HV_CHARGER_STATUS,
+-	POWER_SUPPLY_PROP_AFC_RESULT,
+-	POWER_SUPPLY_PROP_HV_DISABLE,
+-#endif
+-/* hs14 code for SR-AL6528A-01-321 by gaozhengwei at 2022/09/22 end */
+-#ifndef HQ_FACTORY_BUILD
+-	/* hs14 code for SR-AL6528A-01-338 | SR-AL6528A-01-337 by chengyuanhang at 2022/10/08 start */
+-	POWER_SUPPLY_PROP_BATTERY_CYCLE,
+-	/* hs14_u code for AL6528AU-247 by liufurong at 20240123 start */
+-	POWER_SUPPLY_PROP_BATTERY_CYCLE_DEBUG,
+-	/* hs14_u code for AL6528AU-247 by liufurong at 20240123 end */
+-	POWER_SUPPLY_PROP_BATT_CURRENT_UA_NOW,
+-	/* hs14 code for SR-AL6528A-01-338 | SR-AL6528A-01-337 by chengyuanhang at 2022/10/08 end */
+-	/* hs14 code for SR-AL6528A-01-346 by zhouyuhang at 2022/10/11 start*/
+-	POWER_SUPPLY_PROP_BATT_CURRENT_EVENT,
+-	/* hs14 code for SR-AL6528A-01-346 by zhouyuhang at 2022/10/11 end*/
+-	/* hs14 code for SR-AL6528A-01-261 | SR-AL6528A-01-343 by chengyuanhang at 2022/10/11 start */
+-	POWER_SUPPLY_PROP_BATT_FULL_CAPICITY,
+-	/* hs14_u code for AL6528AU-252 by liufurong at 2024/01/11 start */
+-	POWER_SUPPLY_PROP_BATT_SOC_RECHG,
+-	/* hs14_u code for AL6528AU-252 by liufurong at 2024/01/11 end*/
+-	POWER_SUPPLY_PROP_BATT_MISC_EVENT,
+-	/* hs14 code for SR-AL6528A-01-261 | SR-AL6528A-01-343 by chengyuanhang at 2022/10/11 end */
+-	/* hs14 code for SR-AL6528A-01-242 by shanxinkai at 2022/10/12 start */
+-	POWER_SUPPLY_PROP_BATT_SLATE_MODE,
+-	/* hs14 code for SR-AL6528A-01-242 by shanxinkai at 2022/10/12 end */
+-	/* hs14 code for SR-AL6528A-01-244 by shanxinkai at 2022/11/04 start */
+-	POWER_SUPPLY_PROP_STORE_MODE,
+-	/* hs14 code for SR-AL6528A-01-244 by shanxinkai at 2022/11/04 end */
+-	/* hs14 code for AL6528A-1055 by qiaodan at 2023/01/18 start */
+-	POWER_SUPPLY_PROP_BATT_TEMP,
+-	POWER_SUPPLY_PROP_BATT_DISCHARGE_LEVEL,
+-	/* hs14 code for AL6528A-1055 by qiaodan at 2023/01/18 end */
+-#endif
+-/* hs14 code for SR-AL6528A-01-244 by shanxinkai at 2022/11/04 start */
+-#ifdef HQ_FACTORY_BUILD
+-	POWER_SUPPLY_PROP_BATT_CAP_CONTROL,
+-#endif
+-/* hs14 code for SR-AL6528A-01-244 by shanxinkai at 2022/11/04 end */
+-#else
+-// no add new power_supply
+-#endif
+ 	POWER_SUPPLY_PROP_PRESENT,
+ 	POWER_SUPPLY_PROP_ONLINE,
+ 	POWER_SUPPLY_PROP_AUTHENTIC,
+@@ -408,6 +191,7 @@ enum power_supply_property {
+ 	POWER_SUPPLY_PROP_CURRENT_MAX,
+ 	POWER_SUPPLY_PROP_CURRENT_NOW,
+ 	POWER_SUPPLY_PROP_CURRENT_AVG,
++	POWER_SUPPLY_PROP_CURRENT_FULL,
+ 	POWER_SUPPLY_PROP_CURRENT_BOOT,
+ 	POWER_SUPPLY_PROP_POWER_NOW,
+ 	POWER_SUPPLY_PROP_POWER_AVG,
+@@ -418,6 +202,9 @@ enum power_supply_property {
+ 	POWER_SUPPLY_PROP_CHARGE_NOW,
+ 	POWER_SUPPLY_PROP_CHARGE_AVG,
+ 	POWER_SUPPLY_PROP_CHARGE_COUNTER,
++	POWER_SUPPLY_PROP_CHARGE_OTG_CONTROL,
++	POWER_SUPPLY_PROP_CHARGE_POWERED_OTG_CONTROL,
++	POWER_SUPPLY_PROP_CHARGE_TEMP,
+ 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT,
+ 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT_MAX,
+ 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE,
+@@ -609,9 +396,11 @@ enum power_supply_property {
+ 	POWER_SUPPLY_PROP_PARALLEL_OUTPUT_MODE,
+ 	POWER_SUPPLY_PROP_ALIGNMENT,
+ 	POWER_SUPPLY_PROP_MOISTURE_DETECTION_ENABLE,
+-	POWER_SUPPLY_PROP_CC_TOGGLE_ENABLE,
+ 	POWER_SUPPLY_PROP_FG_TYPE,
+-	POWER_SUPPLY_PROP_CHARGER_STATUS,
++	POWER_SUPPLY_PROP_FUELGAUGE_RESET,
++	POWER_SUPPLY_PROP_USBPD_RESET,
++	POWER_SUPPLY_PROP_FACTORY_MODE,
++	POWER_SUPPLY_PROP_PD_SUPPORT,
+ 	/* Local extensions of type int64_t */
+ 	POWER_SUPPLY_PROP_CHARGE_COUNTER_EXT,
+ 	POWER_SUPPLY_PROP_CHARGE_CHARGER_STATE,
+@@ -620,34 +409,12 @@ enum power_supply_property {
+ 	POWER_SUPPLY_PROP_PTMC_ID,
+ 	POWER_SUPPLY_PROP_MANUFACTURER,
+ 	POWER_SUPPLY_PROP_BATTERY_TYPE,
+-#if defined(CONFIG_HQ_PROJECT_O22) || defined(CONFIG_HQ_PROJECT_O8)
+-	/* hs14 code for SR-AL6528A-01-258 by shanxinkai at 2022/09/13 start */
+-	POWER_SUPPLY_PROP_CHG_INFO,
+-	POWER_SUPPLY_PROP_TCPC_INFO,
+-	/* hs14 code for SR-AL6528A-01-258 by shanxinkai at 2022/09/13 end */
+-	/* hs14 code for AL6528A-1055 by qiaodan at 2023/01/18 start */
+-#ifndef HQ_FACTORY_BUILD
+-	POWER_SUPPLY_PROP_BATT_TYPE,
+-#endif
+-	/* hs14 code for AL6528A-1055 by qiaodan at 2023/01/18 end */
+-#else
+-	// no add new power_supply
+-#endif
+ 	POWER_SUPPLY_PROP_CYCLE_COUNTS,
+ 	/*
+ 	 * Add local extensions for properties with string values between
+ 	 * MODEL_NAME and SERIAL_NUMBER. Don't add below SERIAL_NUMBER.
+ 	 */
+ 	POWER_SUPPLY_PROP_SERIAL_NUMBER,
+-	POWER_SUPPLY_PROP_FUELGAUGE_RESET,
+-	POWER_SUPPLY_PROP_USBPD_RESET,
+-	POWER_SUPPLY_PROP_FACTORY_MODE,
+-	POWER_SUPPLY_PROP_PD_SUPPORT,
+-	POWER_SUPPLY_PROP_FILTER_CFG,
+-	POWER_SUPPLY_PROP_CHARGE_OTG_CONTROL,
+-	POWER_SUPPLY_PROP_CHARGE_POWERED_OTG_CONTROL,
+-	POWER_SUPPLY_PROP_CHARGE_TEMP,
+-	POWER_SUPPLY_PROP_CHARGE_UNO_CONTROL,
+ 	POWER_SUPPLY_PROP_AFC_CHARGER_MODE,
+ 	POWER_SUPPLY_PROP_VCHGIN,
+ 	POWER_SUPPLY_PROP_VWCIN,
+@@ -666,95 +433,54 @@ enum power_supply_property {
+ 	POWER_SUPPLY_PROP_PM_FACTORY,
+ 	POWER_SUPPLY_PROP_TDIE,
+ 	POWER_SUPPLY_PROP_FAST_IAVG,
+-//	POWER_SUPPLY_PROP_USBPD_RESET,
+-	POWER_SUPPLY_PROP_CURRENT_FULL,
+-	POWER_SUPPLY_PROP_USBPD_TEST_READ,
+ 	POWER_SUPPLY_PROP_MAX,
+ 	POWER_SUPPLY_EXT_PROP_MAX = POWER_SUPPLY_PROP_MAX + 256,
+ };
+ 
+-#if !defined(HQ_FACTORY_BUILD) //ss version
+-enum batt_misc_event_ss {
+-	//BATT_MISC_EVENT_NONE = 0x000000,					/* Default value, nothing will be happen */
+-	BATT_MISC_EVENT_UNDEFINED_RANGE_TYPE = 0x00000001,	/* water detection - not support */
+-	BATT_MISC_EVENT_TIMEOUT_OPEN_TYPE = 0x00000004,		/* DCD timeout */
+-	BATT_MISC_EVENT_HICCUP_TYPE = 0x00000020,			/* not use, it happens when water is detected in a interface port */
+-	BATT_MISC_EVENT_FULL_CAPACITY = 0x01000000,
+-};
+-#endif
+-/*HS03s for SR-AL5625-01-286 by wenyaqi at 20210426 end*/
+-/*HS03s for SR-AL5625-01-282 by wenyaqi at 20210426 start*/
+-#if !defined(HQ_FACTORY_BUILD) //ss version
+-enum batt_current_event_ss {
+-       SEC_BAT_CURRENT_EVENT_NONE = 0x00000,               /* Default value, nothing will be happen */
+-       SEC_BAT_CURRENT_EVENT_AFC = 0x00001,                /* Do not use this*/
+-       SEC_BAT_CURRENT_EVENT_CHARGE_DISABLE = 0x00002,     /* This event is for a head mount VR, It is not need */
+-       SEC_BAT_CURRENT_EVENT_LOW_TEMP_SWELLING = 0x00010,  /* battery temperature is lower than 18 celsius degree */
+-       SEC_BAT_CURRENT_EVENT_HIGH_TEMP_SWELLING = 0x00020, /* battery temperature is higher than 41 celsius degree */
+-       SEC_BAT_CURRENT_EVENT_USB_100MA = 0x00040,          /* USB 2.0 device under test is set in unconfigured state, not enumerate */
+-	   SEC_BAT_CURRENT_EVENT_SLATE = 0x00800,
+-};
+-#endif
+-
+-
+ enum power_supply_type {
+ 	POWER_SUPPLY_TYPE_UNKNOWN = 0,
+-	POWER_SUPPLY_TYPE_BATTERY,
+-	POWER_SUPPLY_TYPE_UPS,
+-	POWER_SUPPLY_TYPE_MAINS,
+-	POWER_SUPPLY_TYPE_USB,			/* Standard Downstream Port */
+-	POWER_SUPPLY_TYPE_USB_DCP,		/* Dedicated Charging Port */
+-	POWER_SUPPLY_TYPE_USB_CDP,		/* Charging Downstream Port */
+-	POWER_SUPPLY_TYPE_USB_ACA,		/* Accessory Charger Adapters */
+-	POWER_SUPPLY_TYPE_USB_TYPE_C,		/* Type C Port */
+-	POWER_SUPPLY_TYPE_USB_PD,		/* Power Delivery Port */
+-	POWER_SUPPLY_TYPE_USB_PD_DRP,		/* PD Dual Role Port */
+-	POWER_SUPPLY_TYPE_APPLE_BRICK_ID,	/* Apple Charging Method */
+-	POWER_SUPPLY_TYPE_USB_HVDCP,		/* High Voltage DCP */
+-	POWER_SUPPLY_TYPE_USB_HVDCP_3,		/* Efficient High Voltage DCP */
+-	POWER_SUPPLY_TYPE_USB_HVDCP_3P5,	/* Efficient High Voltage DCP */
+-	POWER_SUPPLY_TYPE_WIRELESS,		/* Accessory Charger Adapters */
+-	POWER_SUPPLY_TYPE_USB_FLOAT,		/* Floating charger */
+-	POWER_SUPPLY_TYPE_BMS,			/* Battery Monitor System */
+-	POWER_SUPPLY_TYPE_PARALLEL,		/* Parallel Path */
+-	POWER_SUPPLY_TYPE_MAIN,			/* Main Path */
+-	POWER_SUPPLY_TYPE_UFP,			/* Type-C UFP */
+-	POWER_SUPPLY_TYPE_DFP,			/* Type-C DFP */
+-	POWER_SUPPLY_TYPE_CHARGE_PUMP,		/* Charge Pump */
+-	/* Added by Customer */
+-	POWER_SUPPLY_TYPE_MISC,
+-	POWER_SUPPLY_TYPE_HV_WIRELESS,
+-	POWER_SUPPLY_TYPE_PMA_WIRELESS,
+-	POWER_SUPPLY_TYPE_CARDOCK,
+-	POWER_SUPPLY_TYPE_UARTOFF,
+-	POWER_SUPPLY_TYPE_OTG,
+-	POWER_SUPPLY_TYPE_LAN_HUB,
+-	POWER_SUPPLY_TYPE_MHL_500,
+-	POWER_SUPPLY_TYPE_MHL_900,
+-	POWER_SUPPLY_TYPE_MHL_1500,
+-	POWER_SUPPLY_TYPE_MHL_USB,
+-	POWER_SUPPLY_TYPE_SMART_OTG,
+-	POWER_SUPPLY_TYPE_SMART_NOTG,
+-	POWER_SUPPLY_TYPE_POWER_SHARING,
+-	POWER_SUPPLY_TYPE_HV_MAINS,
+-	POWER_SUPPLY_TYPE_HV_MAINS_12V,
+-	POWER_SUPPLY_TYPE_HV_PREPARE_MAINS,
+-	POWER_SUPPLY_TYPE_HV_ERR,
+-	POWER_SUPPLY_TYPE_MHL_USB_100,
+-	POWER_SUPPLY_TYPE_MHL_2000,
+-	POWER_SUPPLY_TYPE_HV_UNKNOWN,
+-	POWER_SUPPLY_TYPE_MDOCK_TA,
+-	POWER_SUPPLY_TYPE_HMT_CONNECTED,
+-	POWER_SUPPLY_TYPE_HMT_CHARGE,
+-	POWER_SUPPLY_TYPE_WIRELESS_PACK,
+-	POWER_SUPPLY_TYPE_WIRELESS_PACK_TA,
+-	POWER_SUPPLY_TYPE_WIRELESS_STAND,
+-	POWER_SUPPLY_TYPE_WIRELESS_HV_STAND,
+-	POWER_SUPPLY_TYPE_PDIC,
+-	POWER_SUPPLY_TYPE_HV_MAINS_CHG_LIMIT,
+-	POWER_SUPPLY_TYPE_HV_QC20,
+-	POWER_SUPPLY_TYPE_HV_QC30,
+-	POWER_SUPPLY_TYPE_POGO,
++	POWER_SUPPLY_TYPE_BATTERY,			/* 1 */
++	POWER_SUPPLY_TYPE_UPS,				/* 2 */
++	POWER_SUPPLY_TYPE_MAINS,			/* 3 */
++	POWER_SUPPLY_TYPE_USB,				/* Standard Downstream Port (4) */
++	POWER_SUPPLY_TYPE_USB_DCP,			/* Dedicated Charging Port (5) */
++	POWER_SUPPLY_TYPE_USB_CDP,			/* Charging Downstream Port (6) */
++	POWER_SUPPLY_TYPE_USB_ACA,			/* Accessory Charger Adapters (7) */
++	POWER_SUPPLY_TYPE_BMS,				/* Battery Monitor System (8) */
++	POWER_SUPPLY_TYPE_MISC,				/* 9 */
++	POWER_SUPPLY_TYPE_WIRELESS,			/* 10 */
++	POWER_SUPPLY_TYPE_HV_WIRELESS,			/* 11 */
++	POWER_SUPPLY_TYPE_PMA_WIRELESS, 		/* 12 */
++	POWER_SUPPLY_TYPE_CARDOCK,			/* 13 */
++	POWER_SUPPLY_TYPE_UARTOFF,			/* 14 */
++	POWER_SUPPLY_TYPE_OTG,				/* 15 */
++	POWER_SUPPLY_TYPE_LAN_HUB,			/* 16 */
++	POWER_SUPPLY_TYPE_MHL_500,			/* 17 */
++	POWER_SUPPLY_TYPE_MHL_900,			/* 18 */
++	POWER_SUPPLY_TYPE_MHL_1500, 			/* 19 */
++	POWER_SUPPLY_TYPE_MHL_USB,			/* 20 */
++	POWER_SUPPLY_TYPE_SMART_OTG,			/* 21 */
++	POWER_SUPPLY_TYPE_SMART_NOTG,			/* 22 */
++	POWER_SUPPLY_TYPE_POWER_SHARING,		/* power sharing cable(23) */
++	POWER_SUPPLY_TYPE_HV_MAINS, 			/* 24 */
++	POWER_SUPPLY_TYPE_HV_MAINS_12V,			/* 25 */
++	POWER_SUPPLY_TYPE_HV_PREPARE_MAINS, 		/* 26 */
++	POWER_SUPPLY_TYPE_HV_ERR,			/* 27 */
++	POWER_SUPPLY_TYPE_MHL_USB_100,			/* 28 */
++	POWER_SUPPLY_TYPE_MHL_2000, 			/* 29 */
++	POWER_SUPPLY_TYPE_HV_UNKNOWN,			/* 30 */
++	POWER_SUPPLY_TYPE_MDOCK_TA, 			/* Mdock charger(31) */
++	POWER_SUPPLY_TYPE_HMT_CONNECTED,		/* 32 */
++	POWER_SUPPLY_TYPE_HMT_CHARGE,			/* 33 */
++	POWER_SUPPLY_TYPE_WIRELESS_PACK,		/* 34 */
++	POWER_SUPPLY_TYPE_WIRELESS_PACK_TA,		/* 35 */
++	POWER_SUPPLY_TYPE_WIRELESS_STAND,       /* 36 */
++	POWER_SUPPLY_TYPE_WIRELESS_HV_STAND,    /* 37 */
++	POWER_SUPPLY_TYPE_PDIC,             	/* 38 */
++	POWER_SUPPLY_TYPE_HV_MAINS_CHG_LIMIT,	/* 39 */
++	POWER_SUPPLY_TYPE_HV_QC20,			/* 40 - ILIM 1.8A - CHG 3.0A */
++	POWER_SUPPLY_TYPE_HV_QC30,			/* 41 - ILIM 3.0A - CHG 3.5A (Step Charging 4.2A -> 3.0A) */
++	POWER_SUPPLY_TYPE_POGO,			/* POGO */
+ 	POWER_SUPPLY_TYPE_MAX,
+ };
+ 
+@@ -979,9 +705,8 @@ extern int power_supply_get_battery_info(struct power_supply *psy,
+ 					 struct power_supply_battery_info *info);
+ extern void power_supply_changed(struct power_supply *psy);
+ extern int power_supply_am_i_supplied(struct power_supply *psy);
+-int power_supply_get_property_from_supplier(struct power_supply *psy,
+-					    enum power_supply_property psp,
+-					    union power_supply_propval *val);
++extern int power_supply_set_input_current_limit_from_supplier(
++					 struct power_supply *psy);
+ extern int power_supply_set_battery_charged(struct power_supply *psy);
+ 
+ #ifdef CONFIG_POWER_SUPPLY
+@@ -1079,13 +804,4 @@ static inline bool power_supply_is_watt_property(enum power_supply_property psp)
+ 	return 0;
+ }
+ 
+-/* hs14_u code for AL6528AU-252 by liufurong at 2024/01/11 start */
+-typedef enum batt_protection {
+-	BASE_MODE,
+-	OPTION_MODE,
+-	SLEEP_MODE,
+-	HIGHSOC_MODE
+-} BATT_PROTECTION_T;
+-/* hs14_u code for AL6528AU-252 by liufurong at 2024/01/11 end */
+-
+ #endif /* __LINUX_POWER_SUPPLY_H__ */
+-- 
+2.43.0
+

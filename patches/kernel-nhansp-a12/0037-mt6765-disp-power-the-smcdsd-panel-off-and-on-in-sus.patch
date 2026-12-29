@@ -1,0 +1,89 @@
+From 252a42dc2011e6342a65e62884d02712fad64413 Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sun, 20 Dec 2026 13:46:13 -0300
+Subject: [PATCH 37/40] mt6765: disp: power the smcdsd panel off and on in
+ suspend/resume
+
+The stock A12 display driver calls lcm_drv->power_enable() after
+dpmgr_path_power_off() and before dpmgr_path_power_on(), so the Samsung
+panel driver turns the backlight, reset and panel supply off. Without it
+the backlight stayed on with the screen off.
+---
+ .../mediatek/video/mt6765/videox/disp_lcm.c   | 20 +++++++++++++++++++
+ .../mediatek/video/mt6765/videox/disp_lcm.h   |  4 ++++
+ .../video/mt6765/videox/primary_display.c     |  9 +++++++++
+ 3 files changed, 33 insertions(+)
+
+diff --git a/drivers/misc/mediatek/video/mt6765/videox/disp_lcm.c b/drivers/misc/mediatek/video/mt6765/videox/disp_lcm.c
+index d4ab74b28..cd767a583 100644
+--- a/drivers/misc/mediatek/video/mt6765/videox/disp_lcm.c
++++ b/drivers/misc/mediatek/video/mt6765/videox/disp_lcm.c
+@@ -1798,6 +1798,26 @@ int disp_lcm_aod(struct disp_lcm_handle *plcm, int enter)
+ 	return -1;
+ }
+ 
++#if defined(CONFIG_SMCDSD_PANEL)
++/* Do kernel de fabrica do A12: liga/desliga a alimentacao do painel smcdsd no suspend/resume */
++int disp_lcm_power_enable(struct disp_lcm_handle *plcm, unsigned int enable)
++{
++	struct LCM_DRIVER *lcm_drv = NULL;
++
++	DISPFUNC();
++	if (_is_lcm_inited(plcm)) {
++		lcm_drv = plcm->drv;
++
++		if (lcm_drv->power_enable)
++			lcm_drv->power_enable(enable);
++
++		return 0;
++	}
++	DISPERR("lcm_drv is null\n");
++	return -1;
++}
++#endif
++
+ #ifdef CONFIG_HQ_PROJECT_OT8
+     /* modify code for OT8 */
+ int disp_lcm_disable(struct disp_lcm_handle *plcm)
+diff --git a/drivers/misc/mediatek/video/mt6765/videox/disp_lcm.h b/drivers/misc/mediatek/video/mt6765/videox/disp_lcm.h
+index 2256832c1..7b73e1257 100644
+--- a/drivers/misc/mediatek/video/mt6765/videox/disp_lcm.h
++++ b/drivers/misc/mediatek/video/mt6765/videox/disp_lcm.h
+@@ -83,3 +83,7 @@ void disp_lcm_dynfps_send_cmd(struct disp_lcm_handle *plcm, void *cmdq_handle,
+ 
+ /*-----------------------DynFPS end-----------------------------------*/
+ #endif
++
++#if defined(CONFIG_SMCDSD_PANEL)
++int disp_lcm_power_enable(struct disp_lcm_handle *plcm, unsigned int enable);
++#endif
+diff --git a/drivers/misc/mediatek/video/mt6765/videox/primary_display.c b/drivers/misc/mediatek/video/mt6765/videox/primary_display.c
+index 7c8200b56..b577f55e5 100644
+--- a/drivers/misc/mediatek/video/mt6765/videox/primary_display.c
++++ b/drivers/misc/mediatek/video/mt6765/videox/primary_display.c
+@@ -4809,6 +4809,11 @@ int primary_display_suspend(void)
+ 	dpmgr_path_power_off(pgc->dpmgr_handle, CMDQ_DISABLE);
+ 	if (disp_helper_get_option(DISP_OPT_MET_LOG))
+ 		set_enterulps(1);
++#if defined(CONFIG_SMCDSD_PANEL)
++	/* A12 (smcdsd): desliga backlight, reset e alimentacao do painel, como no kernel de fabrica */
++	if (primary_display_get_power_mode_nolock() == FB_SUSPEND)
++		disp_lcm_power_enable(pgc->plcm, 0);
++#endif
+ 	/* HS03S code for SR-AL5625-01-313 by gaozhengwei at 2021/04/25 start */
+ 	if ((!mtk_tpd_smart_wakeup_support()) || g_system_is_shutdown) {
+ 	/* HS03S code for SR-AL5625-01-313 by gaozhengwei at 2021/04/25 end */
+@@ -5007,6 +5012,10 @@ int primary_display_resume(void)
+ 	}
+ #endif
+ /*hs04 code for DEAL6398A-1875 by zhawei at 20221017 end */
++#if defined(CONFIG_SMCDSD_PANEL)
++	if (primary_display_get_power_mode_nolock() == FB_RESUME)
++		disp_lcm_power_enable(pgc->plcm, 1);
++#endif
+ 	DISPDBG("dpmanager path power on[begin]\n");
+ 	dpmgr_path_power_on(pgc->dpmgr_handle, CMDQ_DISABLE);
+ 
+-- 
+2.43.0
+

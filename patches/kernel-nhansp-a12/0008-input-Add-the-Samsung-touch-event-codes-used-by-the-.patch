@@ -1,0 +1,44 @@
+From 4e645d8d77f61c0318a00e20359abad369ca700f Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sat, 19 Dec 2026 18:55:33 -0300
+Subject: [PATCH 08/40] input: Add the Samsung touch event codes used by the
+ A12 drivers
+
+KEY_BLACK_UI_GESTURE, KEY_INT_CANCEL and ABS_MT_CUSTOM, with the values
+of the stock SM-A125M kernel (ili9881x and nt36525).
+---
+ include/uapi/linux/input-event-codes.h | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/include/uapi/linux/input-event-codes.h b/include/uapi/linux/input-event-codes.h
+index 5a66af8af..8eb34d03f 100644
+--- a/include/uapi/linux/input-event-codes.h
++++ b/include/uapi/linux/input-event-codes.h
+@@ -695,6 +695,7 @@
+ #define BTN_TRIGGER_HAPPY40		0x2e7
+ 
+ #define KEY_DEX_ON				0x2bd
++#define KEY_INT_CANCEL		0x2be	/* Samsung: touch event skip */
+ #define BTN_HOTKEY_APP1 		0x2f5
+ #define BTN_HOTKEY_APP2 		0x2f6
+ #define BTN_HOTKEY_APP3 		0x2f7
+@@ -712,6 +713,8 @@
+ #endif
+ 
+ /* We avoid low common keys in module aliases so they don't get huge. */
++#define KEY_BLACK_UI_GESTURE	0x1c7	/* Samsung */
++
+ #define KEY_MIN_INTERESTING	KEY_MUTE
+ #define KEY_MAX			0x2ff
+ #define KEY_CNT			(KEY_MAX+1)
+@@ -790,6 +793,7 @@
+ #define ABS_MT_DISTANCE		0x3b	/* Contact hover distance */
+ #define ABS_MT_TOOL_X		0x3c	/* Center X tool position */
+ #define ABS_MT_TOOL_Y		0x3d	/* Center Y tool position */
++#define ABS_MT_CUSTOM		0x3e	/* Samsung: custom event */
+ #define BTN_PALM            0x118        /* palm flag */
+ 
+ #define ABS_MAX			0x3f
+-- 
+2.43.0
+

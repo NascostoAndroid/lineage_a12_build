@@ -1,0 +1,166 @@
+From 3dc5800a8de40fa482439326857946ef2030baab Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sat, 19 Dec 2026 16:03:13 -0300
+Subject: [PATCH] mt6765-common: thermal: Drop cooling devices the Galaxy A12
+ lacks
+
+tzimgs0..5-sysrst do not exist on the A12 (checked in sysfs), and the
+thermal HAL aborts with 'ThermalHAL could not be initialized properly'
+when a configured cooling device is missing. No sensor binds them.
+---
+ thermal/thermal_info_config.json | 87 +++++++++++++-------------------
+ 1 file changed, 34 insertions(+), 53 deletions(-)
+
+diff --git a/thermal/thermal_info_config.json b/thermal/thermal_info_config.json
+index 7788447..63d66e3 100644
+--- a/thermal/thermal_info_config.json
++++ b/thermal/thermal_info_config.json
+@@ -8,10 +8,10 @@
+                 "NAN",
+                 "NAN",
+                 "NAN",
+-                   85,
+-                   90,
+-                  100,
+-                  117
++                85,
++                90,
++                100,
++                117
+             ],
+             "VrThreshold": "85.0",
+             "Multiplier": 0.001
+@@ -20,13 +20,14 @@
+             "Name": "GPU",
+             "Type": "GPU",
+             "ZoneName": "mtktscpu",
+-            "HotThreshold": ["NAN",
++            "HotThreshold": [
++                "NAN",
+                 "NAN",
+                 "NAN",
+-                   85,
+-                   90,
+-                  100,
+-                  117
++                85,
++                90,
++                100,
++                117
+             ],
+             "VrThreshold": "85.0",
+             "Multiplier": 0.001
+@@ -34,13 +35,14 @@
+         {
+             "Name": "mtktsbattery",
+             "Type": "BATTERY",
+-            "HotThreshold": ["NAN",
++            "HotThreshold": [
++                "NAN",
+                 "NAN",
+                 "NAN",
+-                   50,
+-                   55,
+-                   59,
+-                   60
++                50,
++                55,
++                59,
++                60
+             ],
+             "VrThreshold": "50.0",
+             "Multiplier": 0.001
+@@ -48,13 +50,14 @@
+         {
+             "Name": "mtktsAP",
+             "Type": "SKIN",
+-            "HotThreshold": ["NAN",
++            "HotThreshold": [
++                "NAN",
+                 "NAN",
+                 "NAN",
+-                   50,
+-                   70,
+-                   80,
+-                   90
++                50,
++                70,
++                80,
++                90
+             ],
+             "VrThreshold": "50.0",
+             "Multiplier": 0.001
+@@ -62,13 +65,14 @@
+         {
+             "Name": "mtktsbtsmdpa",
+             "Type": "POWER_AMPLIFIER",
+-            "HotThreshold": ["NAN",
++            "HotThreshold": [
+                 "NAN",
+                 "NAN",
+-                   68,
+-                   90,
+-                  100,
+-                  110
++                "NAN",
++                68,
++                90,
++                100,
++                110
+             ],
+             "VrThreshold": "NAN",
+             "Multiplier": 0.001
+@@ -77,13 +81,14 @@
+             "Name": "NPU",
+             "Type": "NPU",
+             "ZoneName": "mtktscpu",
+-            "HotThreshold": ["NAN",
++            "HotThreshold": [
+                 "NAN",
+                 "NAN",
+-                   85,
+-                   90,
+-                  100,
+-                  117
++                "NAN",
++                85,
++                90,
++                100,
++                117
+             ],
+             "VrThreshold": "NAN",
+             "Multiplier": 0.001
+@@ -382,30 +387,6 @@
+             "Name": "mtktscharger2-rst",
+             "Type": "COMPONENT"
+         },
+-        {
+-            "Name": "tzimgs0-sysrst",
+-            "Type": "COMPONENT"
+-        },
+-        {
+-            "Name": "tzimgs1-sysrst",
+-            "Type": "COMPONENT"
+-        },
+-        {
+-            "Name": "tzimgs2-sysrst",
+-            "Type": "COMPONENT"
+-        },
+-        {
+-            "Name": "tzimgs3-sysrst",
+-            "Type": "COMPONENT"
+-        },
+-        {
+-            "Name": "tzimgs4-sysrst",
+-            "Type": "COMPONENT"
+-        },
+-        {
+-            "Name": "tzimgs5-sysrst",
+-            "Type": "COMPONENT"
+-        },
+         {
+             "Name": "mtktspa-sysrst",
+             "Type": "MODEM"
+-- 
+2.43.0
+

@@ -1,0 +1,238 @@
+From 7fa0cf23d554edc7e86ba699bd3b10c08c3b022d Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sun, 20 Dec 2026 22:08:53 +0000
+Subject: [PATCH] a12: Restore stock MT6765 camera ISP userspace ABI
+
+The newer tablet ISP gates SOF wakeups on ISP_SET_VIR_CQCNT, which the A125M Android 12 HAL never sets. Logs show PHY cqcnt:1 != VIR cqcnt:0 followed by lost pass1 completions. Restore the stock A125M MT6765 ISP source and header, including the original ioctl numbering and wake lock handling. Keep the shared display, SMI and M4U drivers unchanged.
+
+Co-Authored-By: Codex <noreply@openai.com>
+---
+ .../cameraisp/src/mt6765/camera_isp.c         | 72 ++++++-------------
+ .../cameraisp/src/mt6765/inc/camera_isp.h     |  9 +--
+ 2 files changed, 22 insertions(+), 59 deletions(-)
+
+diff --git a/drivers/misc/mediatek/cameraisp/src/mt6765/camera_isp.c b/drivers/misc/mediatek/cameraisp/src/mt6765/camera_isp.c
+index 059a54988..ce6d7c9e5 100644
+--- a/drivers/misc/mediatek/cameraisp/src/mt6765/camera_isp.c
++++ b/drivers/misc/mediatek/cameraisp/src/mt6765/camera_isp.c
+@@ -634,10 +634,6 @@ struct S_START_T {
+  */
+ static unsigned int g_regScen = 0xa5a5a5a5; /* remove later */
+ 
+-static unsigned int g_virtual_cq_cnt[2] = {0, 0};
+-static unsigned int g_virtual_cq_cnt_a;
+-static unsigned int g_virtual_cq_cnt_b;
+-static  spinlock_t  virtual_cqcnt_lock;
+ 
+ static /*volatile*/ wait_queue_head_t P2WaitQueueHead_WaitDeque;
+ static /*volatile*/ wait_queue_head_t P2WaitQueueHead_WaitFrame;
+@@ -830,6 +826,7 @@ struct ISP_IRQ_ERR_WAN_CNT_STRUCT {
+ };
+ 
+ static signed int FirstUnusedIrqUserKey = 1;
++#define USERKEY_STR_LEN 128
+ 
+ struct UserKeyInfo {
+ 	/* for the user that register a userKey */
+@@ -7093,7 +7090,9 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
+ 	struct ISP_P2_BUFQUE_STRUCT    p2QueBuf;
+ 	unsigned int                 regScenInfo_value = 0xa5a5a5a5;
+ 	/*    signed int                  burstQNum;*/
++#ifdef WAKELOCK_CTRL
+ 	unsigned int                 wakelock_ctrl;
++#endif
+ 	unsigned int                 module;
+ 	unsigned long flags;
+ 	int userKey =  -1;
+@@ -7118,6 +7117,7 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
+ 	/*  */
+ 	switch (Cmd) {
+ 	case ISP_WAKELOCK_CTRL:
++#ifdef WAKELOCK_CTRL
+ 		if (copy_from_user(&wakelock_ctrl, (void *)Param,
+ 		    sizeof(unsigned int)) != 0) {
+ 			pr_err("get ISP_WAKELOCK_CTRL from user fail\n");
+@@ -7157,6 +7157,7 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
+ 			}
+ 		}
+ 		break;
++#endif
+ 	case ISP_GET_DROP_FRAME:
+ 		if (copy_from_user(&DebugFlag[0], (void *)Param,
+ 		    sizeof(unsigned int)) != 0) {
+@@ -8796,25 +8797,6 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
+ 			}
+ 		}
+ 		break;
+-	case ISP_SET_VIR_CQCNT:
+-		spin_lock((spinlock_t *)(&virtual_cqcnt_lock));
+-		if (copy_from_user(&g_virtual_cq_cnt, (void *)Param,
+-			sizeof(unsigned int)*2) == 0) {
+-			pr_info("From hw_module:%d Virtual CQ count from user land : %d\n",
+-			g_virtual_cq_cnt[0], g_virtual_cq_cnt[1]);
+-		} else {
+-			pr_info(
+-				"Virtual CQ count copy_from_user failed\n");
+-			Ret = -EFAULT;
+-		}
+-
+-		if (g_virtual_cq_cnt[0] == 0)
+-			g_virtual_cq_cnt_a = g_virtual_cq_cnt[1];
+-		else if (g_virtual_cq_cnt[0] == 1)
+-			g_virtual_cq_cnt_b = g_virtual_cq_cnt[1];
+-
+-		spin_unlock((spinlock_t *)(&virtual_cqcnt_lock));
+-		break;
+ 	default:
+ 	{
+ 		pr_err("Unknown Cmd(%d)\n", Cmd);
+@@ -9301,7 +9283,6 @@ static long ISP_ioctl_compat(struct file *filp, unsigned int cmd,
+ 	case ISP_SET_PM_QOS_INFO:
+ 	case ISP_SET_PM_QOS:
+ 	case ISP_SET_SEC_DAPC_REG:
+-	case ISP_SET_VIR_CQCNT:
+ 		return filp->f_op->unlocked_ioctl(filp, cmd, arg);
+ 	default:
+ 		return -ENOIOCTLCMD;
+@@ -9358,6 +9339,12 @@ static signed int ISP_open(
+ 		IspInfo.UserCount++;
+ 		spin_unlock(&(IspInfo.SpinLockIspRef));
+ 
++#ifdef CONFIG_PM_SLEEP
++		__pm_stay_awake(isp_wake_lock);
++#else
++		wake_lock(&isp_wake_lock);
++#endif
++
+ 		/* kernel log limit to (current+150) lines per second */
+ 	#if (_K_LOG_ADJUST == 1)
+ 		pr_detect_count = get_detect_count();
+@@ -9751,6 +9738,7 @@ static signed int ISP_release(
+ 	 * The driver must releae the wakelock, ozws the system will not enter
+ 	 */
+ 	/* the power-saving mode */
++#ifdef WAKELOCK_CTRL
+ 	if (g_WaitLockCt) {
+ 		pr_info("wakelock disable!! cnt(%d)\n", g_WaitLockCt);
+ #ifdef CONFIG_PM_SLEEP
+@@ -9760,6 +9748,7 @@ static signed int ISP_release(
+ #endif
+ 		g_WaitLockCt = 0;
+ 	}
++#endif
+ 	/* reset */
+ 	/*      */
+ 	for (i = 0; i < IRQ_USER_NUM_MAX; i++) {
+@@ -9886,6 +9875,12 @@ static signed int ISP_release(
+ 		i--;
+ 	}
+ 
++#ifdef CONFIG_PM_SLEEP
++	__pm_relax(isp_wake_lock);
++#else
++	wake_unlock(&isp_wake_lock);
++#endif
++
+ EXIT:
+ 	mutex_unlock(&gDipMutex);
+ 	pr_info("- X. UserCount: %d. G_u4EnableClockCount:%d",
+@@ -10225,7 +10220,6 @@ static signed int ISP_probe(struct platform_device *pDev)
+ 		spin_lock_init(&(SpinLock_P2FrameList));
+ 		spin_lock_init(&(SpinLockRegScen));
+ 		spin_lock_init(&(SpinLock_UserKey));
+-		spin_lock_init(&(virtual_cqcnt_lock));
+ 		#ifdef ENABLE_KEEP_ION_HANDLE
+ 		for (i = 0; i < ISP_DEV_NODE_NUM; i++) {
+ 			if (gION_TBL[i].node != ISP_DEV_NODE_NUM) {
+@@ -14735,21 +14729,9 @@ irqreturn_t ISP_Irq_CAM_A(signed int Irq, void *DeviceId)
+ 	spin_unlock(&(IspInfo.SpinLockIrq[module]));
+ 	/*  */
+ 	if (IrqStatus & SOF_INT_ST) {
+-		if ((ISP_RD32(CAM_REG_CTL_SPARE2(reg_module))%0x100) !=
+-			g_virtual_cq_cnt_a) {
+-			IRQ_LOG_KEEPER(module, m_CurrentPPB, _LOG_INF,
+-			"CAMA PHY cqcnt:%d != VIR cqcnt:%d\n",
+-			(ISP_RD32(CAM_REG_CTL_SPARE2(reg_module))%0x100),
+-			g_virtual_cq_cnt_a);
+-		} else {
+-			IRQ_LOG_KEEPER(module, m_CurrentPPB, _LOG_INF,
+-			"CAMA PHY cqcnt:%d VIR cqcnt:%d\n",
+-			(ISP_RD32(CAM_REG_CTL_SPARE2(reg_module))%0x100),
+-			g_virtual_cq_cnt_a);
+-			wake_up_interruptible(&IspInfo.WaitQHeadCam
++		wake_up_interruptible(&IspInfo.WaitQHeadCam
+ 			[ISP_GetWaitQCamIndex(module)]
+ 			[ISP_WAITQ_HEAD_IRQ_SOF]);
+-		}
+ 	}
+ 	if (IrqStatus & SW_PASS1_DON_ST) {
+ 		wake_up_interruptible(&IspInfo.WaitQHeadCam
+@@ -15371,21 +15353,9 @@ irqreturn_t ISP_Irq_CAM_B(signed int  Irq, void *DeviceId)
+ 	spin_unlock(&(IspInfo.SpinLockIrq[module]));
+ 	/*  */
+ 	if (IrqStatus & SOF_INT_ST) {
+-		if ((ISP_RD32(CAM_REG_CTL_SPARE2(reg_module))%0x100) !=
+-			g_virtual_cq_cnt_b) {
+-			IRQ_LOG_KEEPER(module, m_CurrentPPB, _LOG_INF,
+-			"CAMB PHY cqcnt:%d != VIR cqcnt:%d\n",
+-			(ISP_RD32(CAM_REG_CTL_SPARE2(reg_module))%0x100),
+-			g_virtual_cq_cnt_b);
+-		} else {
+-			IRQ_LOG_KEEPER(module, m_CurrentPPB, _LOG_INF,
+-			"CAMB PHY cqcnt:%d VIR cqcnt:%d\n",
+-			(ISP_RD32(CAM_REG_CTL_SPARE2(reg_module))%0x100),
+-			g_virtual_cq_cnt_b);
+-			wake_up_interruptible(&IspInfo.WaitQHeadCam
++		wake_up_interruptible(&IspInfo.WaitQHeadCam
+ 			[ISP_GetWaitQCamIndex(module)]
+ 			[ISP_WAITQ_HEAD_IRQ_SOF]);
+-		}
+ 	}
+ 	if (IrqStatus & SW_PASS1_DON_ST) {
+ 		wake_up_interruptible(&IspInfo.WaitQHeadCam
+diff --git a/drivers/misc/mediatek/cameraisp/src/mt6765/inc/camera_isp.h b/drivers/misc/mediatek/cameraisp/src/mt6765/inc/camera_isp.h
+index 473d3d3f1..b34b15c58 100644
+--- a/drivers/misc/mediatek/cameraisp/src/mt6765/inc/camera_isp.h
++++ b/drivers/misc/mediatek/cameraisp/src/mt6765/inc/camera_isp.h
+@@ -155,11 +155,9 @@ struct ISP_WAIT_IRQ_STRUCT {
+ 	struct ISP_WAIT_IRQ_ST EventInfo;
+ };
+ 
+-#define USERKEY_STR_LEN	32
+-
+ struct ISP_REGISTER_USERKEY_STRUCT {
+ 	int userKey;
+-	char userName[USERKEY_STR_LEN]; /* this size must the same as the icamiopipe api
++	char userName[32]; /* this size must the same as the icamiopipe api
+ 			    * - registerIrq(...)
+ 			    */
+ };
+@@ -682,7 +680,6 @@ enum ISP_CMD_ENUM {
+ 	ISP_CMD_SET_PM_QOS,
+ 	ISP_CMD_SET_PM_QOS_INFO,
+ 	ISP_CMD_TRANSFOR_CCU_REG,
+-	ISP_CMD_SET_VIR_CQCNT,
+ 	ISP_CMD_SET_SEC_DAPC_REG
+ };
+ 
+@@ -800,8 +797,6 @@ enum ISP_HALT_DMA_ENUM {
+ 	_IOW(ISP_MAGIC, ISP_CMD_SET_SEC_DAPC_REG, unsigned int)
+ #define ISP_TRANSFOR_CCU_REG \
+ 	_IOWR(ISP_MAGIC, ISP_CMD_TRANSFOR_CCU_REG,  unsigned char*)
+-#define ISP_SET_VIR_CQCNT \
+-	_IOWR(ISP_MAGIC, ISP_CMD_SET_VIR_CQCNT, unsigned int)
+ 
+ #ifdef CONFIG_COMPAT
+ #define COMPAT_ISP_READ_REGISTER      \
+@@ -845,8 +840,6 @@ enum ISP_HALT_DMA_ENUM {
+ 					struct compat_ISP_MEM_INFO_STRUCT)
+ #define COMPAT_ISP_TRANSFOR_CCU_REG     \
+ 	_IOWR(ISP_MAGIC, ISP_CMD_TRANSFOR_CCU_REG,   compat_uptr_t)
+-#define COMPAT_ISP_SET_VIR_CQCNT      \
+-	_IOWR(ISP_MAGIC, ISP_CMD_SET_VIR_CQCNT, unsigned int)
+ #endif
+ 
+ int32_t ISP_MDPClockOnCallback(uint64_t engineFlag);
+-- 
+2.43.0
+

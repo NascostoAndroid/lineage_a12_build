@@ -1,0 +1,28 @@
+From 7eadc80275ed0ea0ac6a7515b418b3678de2e8d3 Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sat, 19 Dec 2026 19:51:03 -0300
+Subject: [PATCH 24/40] arm64: dts: a12: One spi4 pad-select per chip select
+
+The A12 touch bus declares num-cs = <2> (ilitek at cs0, novatek at cs1).
+This tree's spi-mt65xx rejects a pad-select count that differs from
+num_chipselect, so give both chip selects pad 0, as the hardware uses.
+---
+ arch/arm64/boot/dts/samsung/a12/mt6765_input_a12_common.dtsi | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/samsung/a12/mt6765_input_a12_common.dtsi b/arch/arm64/boot/dts/samsung/a12/mt6765_input_a12_common.dtsi
+index 716731bb6..b8174e858 100644
+--- a/arch/arm64/boot/dts/samsung/a12/mt6765_input_a12_common.dtsi
++++ b/arch/arm64/boot/dts/samsung/a12/mt6765_input_a12_common.dtsi
+@@ -129,6 +129,8 @@
+ 	#address-cells = <1>;
+ 	#size-cells = <0>;
+ 	num-cs = <2>;
++	/* spi-mt65xx deste kernel exige um pad-select por chip select */
++	mediatek,pad-select = <0>, <0>;
+ 
+ 	ilitek_ili9882x@0 {
+ 		status = "okay";
+-- 
+2.43.0
+

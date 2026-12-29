@@ -1,0 +1,36 @@
+From 73736eee96b14eb502e915f8d0b8972cff075291 Mon Sep 17 00:00:00 2001
+From: GPT-6 Codex <noreply@openai.com>
+Date: Mon, 21 Dec 2026 19:19:09 +0000
+Subject: [PATCH] Aperture: Label dedicated lenses by their device names
+
+Use configured visible names and allow button width to fit them, so macro cameras are not presented as optical zoom levels. Preserve existing labels for devices without camera names.
+
+Co-Authored-By: GPT-6 Codex <noreply@openai.com>
+Change-Id: I899b6fc6d57d5fca55970ba99abe511cbb66774b
+---
+ .../java/org/lineageos/aperture/ui/LensSelectorLayout.kt   | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/app/src/main/java/org/lineageos/aperture/ui/LensSelectorLayout.kt b/app/src/main/java/org/lineageos/aperture/ui/LensSelectorLayout.kt
+index 29f0570..85ebfbe 100644
+--- a/app/src/main/java/org/lineageos/aperture/ui/LensSelectorLayout.kt
++++ b/app/src/main/java/org/lineageos/aperture/ui/LensSelectorLayout.kt
+@@ -174,8 +174,15 @@ class LensSelectorLayout @JvmOverloads constructor(
+         }
+         buttonToCamera[button]?.cameraId?.let {
+             cameraViewModel?.overlayConfiguration?.cameraNames?.get(it)?.let { name ->
++                // Dedicated macro/depth cameras are not telephoto zoom levels.
++                button.text = name
+                 button.contentDescription = name
+                 button.tooltipText = name
++                button.layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, 32.px).apply {
++                    setMargins(5)
++                }
++                button.minWidth = 48.px
++                button.setPadding(8.px, 0, 8.px, 0)
+             }
+         }
+         button.rotation = screenRotation.compensationValue.toFloat()
+-- 
+2.43.0
+

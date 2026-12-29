@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Repositorios extras para o build do Galaxy A12 sobre LineageOS 22.2.
+  Revisoes fixadas nos mesmos commits de manifests/sources.tsv.
+  As árvores públicas do A12 também são declaradas aqui. O script de preparação ainda
+  copia as árvores locais por compatibilidade com o fluxo de build existente.
+-->
+<manifest>
+  <remote name="nascosto" fetch="https://github.com/NascostoAndroid/" />
+  <remote name="a12-github" fetch="https://github.com/" />
+
+  <project name="android_device_samsung_a12" path="device/samsung/a12"
+           remote="nascosto" revision="main" />
+  <project name="android_kernel_samsung_mt6765" path="kernel/samsung/mt6765"
+           remote="nascosto" revision="lineage-22.2" />
+  <project name="android_vendor_samsung_a12" path="vendor/samsung/a12"
+           remote="nascosto" revision="main" />
+
+  <project name="nhansp/android_device_samsung_mt6765-common" path="device/samsung/mt6765-common"
+           remote="a12-github" revision="bfe48a4988ca03db9298854139ce71eed48f33d5" upstream="lineage-22.2" clone-depth="1" />
+  <project name="nhansp/proprietary_vendor_samsung_mt6765-common" path="vendor/samsung/mt6765-common"
+           remote="a12-github" revision="8bc93b2546de664559d1f933ee32659c2d44e384" upstream="lineage-22.2" clone-depth="1" />
+  <project name="nhansp/android_hardware_mediatek" path="hardware/mediatek"
+           remote="a12-github" revision="e476c7968d58cb35c7d0e9dd443607406bdc7be5" upstream="lineage-22.2" clone-depth="1" />
+  <project name="LineageOS/android_hardware_samsung" path="hardware/samsung"
+           remote="a12-github" revision="0365e8bd547af2644c6c06d903e212ce141587ca" upstream="lineage-22.2" clone-depth="1" />
+  <project name="LineageOS/android_device_mediatek_sepolicy_vndr" path="device/mediatek/sepolicy_vndr"
+           remote="a12-github" revision="f7495459328b2df377762875b6e3993fb9e2bea8" upstream="lineage-22.2" clone-depth="1" />
+</manifest>

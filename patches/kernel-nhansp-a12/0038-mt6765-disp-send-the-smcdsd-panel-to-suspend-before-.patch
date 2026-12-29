@@ -1,0 +1,47 @@
+From 9f1c452ec891d63b7a80fcb657fdde36ef7593ec Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sun, 20 Dec 2026 14:02:50 -0300
+Subject: [PATCH 38/40] mt6765: disp: send the smcdsd panel to suspend before
+ stopping the path
+
+As on the stock A12: disp_lcm_disable() runs the panel exit sequence and
+marks it suspended, so the resume reinitialises the panel after its
+supply was cut. Without it the screen stayed black after unblank.
+---
+ drivers/misc/mediatek/video/mt6765/videox/disp_lcm.h     | 1 +
+ .../misc/mediatek/video/mt6765/videox/primary_display.c  | 9 +++++++++
+ 2 files changed, 10 insertions(+)
+
+diff --git a/drivers/misc/mediatek/video/mt6765/videox/disp_lcm.h b/drivers/misc/mediatek/video/mt6765/videox/disp_lcm.h
+index 7b73e1257..5468842ab 100644
+--- a/drivers/misc/mediatek/video/mt6765/videox/disp_lcm.h
++++ b/drivers/misc/mediatek/video/mt6765/videox/disp_lcm.h
+@@ -86,4 +86,5 @@ void disp_lcm_dynfps_send_cmd(struct disp_lcm_handle *plcm, void *cmdq_handle,
+ 
+ #if defined(CONFIG_SMCDSD_PANEL)
+ int disp_lcm_power_enable(struct disp_lcm_handle *plcm, unsigned int enable);
++int disp_lcm_disable(struct disp_lcm_handle *plcm);
+ #endif
+diff --git a/drivers/misc/mediatek/video/mt6765/videox/primary_display.c b/drivers/misc/mediatek/video/mt6765/videox/primary_display.c
+index b577f55e5..4a94405d2 100644
+--- a/drivers/misc/mediatek/video/mt6765/videox/primary_display.c
++++ b/drivers/misc/mediatek/video/mt6765/videox/primary_display.c
+@@ -4762,6 +4762,15 @@ int primary_display_suspend(void)
+ 	mmprofile_log_ex(ddp_mmp_get_events()->primary_suspend,
+ 		MMPROFILE_FLAG_PULSE, 0, 3);
+ 
++#if defined(CONFIG_SMCDSD_PANEL)
++	/* A12 (smcdsd): comandos de display off e estado SUSPENDED, para o painel ser
++	 * reinicializado no resume depois de perder a alimentacao (kernel de fabrica) */
++	if (pgc->plcm->drv->disable &&
++		(primary_display_get_power_mode_nolock() == FB_SUSPEND)) {
++		disp_lcm_disable(pgc->plcm);
++	}
++#endif
++
+ 	DISPDBG("[POWER]primary display path stop[begin]\n");
+ 	dpmgr_path_stop(pgc->dpmgr_handle, CMDQ_DISABLE);
+ 	DISPCHECK("[POWER]primary display path stop[end]\n");
+-- 
+2.43.0
+

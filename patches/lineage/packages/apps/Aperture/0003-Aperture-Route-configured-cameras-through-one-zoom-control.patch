@@ -1,0 +1,422 @@
+From 9250751826e9162d4cdbabac42a66d0e259c9efe Mon Sep 17 00:00:00 2001
+From: GPT-6 Codex <noreply@openai.com>
+Date: Thu, 24 Dec 2026 14:26:38 +0000
+Subject: [PATCH] Aperture: Route configured cameras through one zoom control
+
+Add opt-in global-to-local zoom routing for independent lenses, coordinate gestures with session rebinding, preserve the requested zoom across transient CameraX states, and lock the lens during active capture or recording. Keep native logical zoom and unconfigured devices unchanged.
+
+Co-Authored-By: GPT-6 Codex <noreply@openai.com>
+Change-Id: I96a326f3facae6e0f2182ee858ea991edfe8e42b
+---
+ .../org/lineageos/aperture/CameraActivity.kt  | 123 ++++++++++++++++--
+ .../org/lineageos/aperture/camera/Camera.kt   |   4 +
+ .../aperture/models/CameraZoomGroup.kt        |  36 +++++
+ .../aperture/ui/LensSelectorLayout.kt         |  35 +++--
+ .../aperture/utils/OverlayConfiguration.kt    |   6 +
+ .../aperture/viewmodels/CameraViewModel.kt    |   3 +
+ app/src/main/res/values/config.xml            |   3 +
+ 7 files changed, 190 insertions(+), 20 deletions(-)
+ create mode 100644 app/src/main/java/org/lineageos/aperture/models/CameraZoomGroup.kt
+
+diff --git a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+index 4ef2b93..6ad2d6e 100644
+--- a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
++++ b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+@@ -155,6 +155,7 @@ import org.lineageos.aperture.ext.videoMirrorMode
+ import org.lineageos.aperture.ext.videoQuality
+ import org.lineageos.aperture.ext.videoStabilization
+ import org.lineageos.aperture.models.AssistantIntent
++import org.lineageos.aperture.models.CameraZoomGroup
+ import org.lineageos.aperture.models.CameraFacing
+ import org.lineageos.aperture.models.CameraMode
+ import org.lineageos.aperture.models.CameraState
+@@ -293,6 +294,9 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+     private val secureMediaUris = ArrayDeque<Uri>()
+ 
+     private var zoomGestureMutex = Mutex()
++    private var groupedZoomSwitching = false
++    private var pendingGroupedZoom: Float? = null
++    private var groupedZoomRequestGeneration = 0L
+ 
+     private val supportedFlashModes: Set<FlashMode>
+         get() = cameraMode.supportedFlashModes.intersect(camera.supportedFlashModes)
+@@ -352,7 +356,11 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+                 }
+ 
+                 is ZoomGestureDetector.ZoomEvent.Move -> {
+-                    cameraController.onPinchToZoom(it.incrementalScaleFactor)
++                    if (zoomGroup() != null) {
++                        applyGroupedZoom(viewModel.groupedZoomRatio * it.incrementalScaleFactor)
++                    } else {
++                        cameraController.onPinchToZoom(it.incrementalScaleFactor)
++                    }
+                     handler.removeMessages(MSG_ON_PINCH_TO_ZOOM)
+                     handler.sendMessageDelayed(handler.obtainMessage(MSG_ON_PINCH_TO_ZOOM), 500)
+                 }
+@@ -787,6 +795,13 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+         viewFinder.previewStreamState.observe(this) {
+             when (it) {
+                 PreviewView.StreamState.STREAMING -> {
++                    if (pendingGroupedZoom != null) {
++                        val target = pendingGroupedZoom!!
++                        Log.d("ApertureZoom", "Preview camera=${camera.cameraId} pending=$target")
++                        pendingGroupedZoom = null
++                        groupedZoomSwitching = false
++                        applyGroupedZoom(target)
++                    }
+                     // Show grid
+                     gridView.alpha = 1f
+                     gridView.previewView = viewFinder
+@@ -812,20 +827,32 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+                 return@observe
+             }
+ 
+-            zoomLevel.progress = it.linearZoom
++            val group = zoomGroup()
++            // CameraX reports resets and values from the previous camera while rebinding.
++            // Keep the requested group zoom independent of those transitional callbacks.
++            val bounds = group?.let { zoomGroupBounds(it) }
++            zoomLevel.progress = if (group != null && bounds != null) {
++                group.toLinear(viewModel.groupedZoomRatio, bounds.first, bounds.second)
++            } else it.linearZoom
+             zoomLevel.isVisible = true
+ 
+             handler.removeMessages(MSG_HIDE_ZOOM_SLIDER)
+             handler.sendMessageDelayed(handler.obtainMessage(MSG_HIDE_ZOOM_SLIDER), 2000)
+ 
+-            lensSelectorLayout.onZoomRatioChanged(it.zoomRatio)
++            lensSelectorLayout.onZoomRatioChanged(
++                if (group != null) viewModel.groupedZoomRatio else it.zoomRatio
++            )
+         }
+ 
+-        zoomLevel.onProgressChangedByUser = {
+-            cameraController.setLinearZoom(it)
++        zoomLevel.onProgressChangedByUser = { progress ->
++            val group = zoomGroup()
++            if (group != null) {
++                val bounds = zoomGroupBounds(group)
++                applyGroupedZoom(group.fromLinear(progress, bounds.first, bounds.second))
++            } else cameraController.setLinearZoom(progress)
+         }
+         zoomLevel.textFormatter = {
+-            "%.1fx".format(cameraController.zoomState.value?.zoomRatio)
++            "%.1fx".format(effectiveZoomRatio())
+         }
+ 
+         // Set expose level callback & text formatter
+@@ -897,6 +924,7 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+         lensSelectorLayout.onCameraChangeCallback = {
+             if (canRestartCamera()) {
+                 camera = it
++                viewModel.groupedZoomRatio = viewModel.overlayConfiguration.zoomCameraRatios[it.cameraId] ?: 1f
+                 bindCameraUseCases()
+             }
+         }
+@@ -1475,6 +1503,15 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+             }
+         }
+ 
++        zoomGroup()?.let { group ->
++            if (!groupedZoomSwitching) {
++                val previous = group.route(viewModel.groupedZoomRatio)
++                pendingGroupedZoom = if (previous?.cameraId == camera.cameraId) {
++                    previous.globalZoom
++                } else viewModel.overlayConfiguration.zoomCameraRatios[camera.cameraId]
++            }
++        }
++
+         // Fallback to ExtensionMode.NONE if necessary
+         if (!camera.supportsExtensionMode(photoEffect)) {
+             photoEffect = ExtensionMode.NONE
+@@ -2441,14 +2478,80 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+      * between min and max.
+      * @param zoomRatio The zoom ratio to apply
+      */
++    private fun zoomGroup(): CameraZoomGroup? {
++        val active = viewModel.camera.value ?: return null
++        val mode = viewModel.cameraMode.value ?: return null
++        val ratios = viewModel.overlayConfiguration.zoomCameraRatios
++        if (mode == CameraMode.QR || active.cameraId !in ratios || active.logicalZoomRatios.size > 1) return null
++        val lenses = viewModel.getCameras(mode, active.cameraFacing).mapNotNull { candidate ->
++            val base = ratios[candidate.cameraId] ?: return@mapNotNull null
++            val range = candidate.zoomRatioRange ?: return@mapNotNull null
++            CameraZoomGroup.Lens(candidate.cameraId, base, range.lower, range.upper)
++        }
++        return if (lenses.size >= 2) CameraZoomGroup(lenses) else null
++    }
++
++    private fun zoomGroupBounds(group: CameraZoomGroup): Pair<Float, Float> {
++        if (canRestartCamera()) return group.minimum to group.maximum
++        val lens = group.lenses.first { it.cameraId == camera.cameraId }
++        return lens.base * lens.minimum to lens.base * lens.maximum
++    }
++
++    private fun effectiveZoomRatio(): Float = if (zoomGroup() != null) {
++        viewModel.groupedZoomRatio
++    } else cameraController.zoomState.value?.zoomRatio ?: 1f
++
++    private fun applyGroupedZoom(zoomRatio: Float) {
++        val group = zoomGroup() ?: return
++        val generation = ++groupedZoomRequestGeneration
++        Log.d("ApertureZoom", "Request camera=${camera.cameraId} global=$zoomRatio switching=$groupedZoomSwitching")
++        if (groupedZoomSwitching) {
++            if (zoomRatio.isFinite()) {
++                viewModel.groupedZoomRatio = zoomRatio.coerceIn(group.minimum, group.maximum)
++                pendingGroupedZoom = viewModel.groupedZoomRatio
++            }
++            return
++        }
++        // A session cannot be rebound during capture/recording. Keep digital zoom in the
++        // current lens's range instead of interrupting a video or a pending photograph.
++        val route = group.route(zoomRatio, if (canRestartCamera()) null else camera.cameraId) ?: return
++        viewModel.groupedZoomRatio = route.globalZoom
++        if (route.cameraId != camera.cameraId) {
++            val target = viewModel.getCameras(cameraMode, camera.cameraFacing)
++                .firstOrNull { it.cameraId == route.cameraId } ?: return
++            groupedZoomSwitching = true
++            pendingGroupedZoom = route.globalZoom
++            camera = target
++            Log.i("ApertureZoom", "Switch camera=${route.cameraId} global=${route.globalZoom} local=${route.localZoom}")
++            bindCameraUseCases()
++        } else {
++            val cameraId = camera.cameraId
++            val future = cameraController.setZoomRatio(route.localZoom)
++            future.addListener({
++                if (generation != groupedZoomRequestGeneration) return@addListener
++                try { future.get() }
++                catch (error: Exception) {
++                    Log.w("ApertureZoom", "Zoom request failed for $cameraId", error)
++                    if (!groupedZoomSwitching && camera.cameraId == cameraId) {
++                        val base = viewModel.overlayConfiguration.zoomCameraRatios[cameraId] ?: 1f
++                        viewModel.groupedZoomRatio = (cameraController.zoomState.value?.zoomRatio ?: 1f) * base
++                    }
++                }
++            }, ContextCompat.getMainExecutor(this))
++        }
++    }
++
+     private fun smoothZoom(zoomRatio: Float) {
++        if (zoomGroup() != null) {
++            applyGroupedZoom(zoomRatio)
++            return
++        }
++        val zoomState = cameraController.zoomState.value ?: return
+         val acquired = zoomGestureMutex.tryLock()
+         if (!acquired) {
+             return
+         }
+ 
+-        val zoomState = cameraController.zoomState.value ?: return
+-
+         ValueAnimator.ofFloat(
+             zoomState.zoomRatio,
+             zoomRatio.coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio)
+@@ -2472,14 +2575,14 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+     /**
+      * Zoom in by a power of 2.
+      */
+-    private fun zoomIn() = cameraController.zoomState.value?.zoomRatio?.let {
++    private fun zoomIn() = effectiveZoomRatio().let {
+         smoothZoom(it.nextPowerOfTwo())
+     }
+ 
+     /**
+      * Zoom out by a power of 2.
+      */
+-    private fun zoomOut() = cameraController.zoomState.value?.zoomRatio?.let {
++    private fun zoomOut() = effectiveZoomRatio().let {
+         smoothZoom(it.previousPowerOfTwo())
+     }
+ 
+diff --git a/app/src/main/java/org/lineageos/aperture/camera/Camera.kt b/app/src/main/java/org/lineageos/aperture/camera/Camera.kt
+index d75ad8b..5234f63 100644
+--- a/app/src/main/java/org/lineageos/aperture/camera/Camera.kt
++++ b/app/src/main/java/org/lineageos/aperture/camera/Camera.kt
+@@ -46,6 +46,10 @@ class Camera(cameraInfo: CameraInfo, model: CameraViewModel) : BaseCamera(camera
+     }
+     val isLogical = physicalCameras.size > 1
+ 
++    private val zoomState = cameraInfo.zoomState
++    val zoomRatioRange: Range<Float>?
++        get() = zoomState.value?.let { Range(it.minZoomRatio, it.maxZoomRatio) }
++
+     val intrinsicZoomRatio = cameraInfo.intrinsicZoomRatio
+     val logicalZoomRatios = model.getLogicalZoomRatios(cameraId)
+ 
+diff --git a/app/src/main/java/org/lineageos/aperture/models/CameraZoomGroup.kt b/app/src/main/java/org/lineageos/aperture/models/CameraZoomGroup.kt
+new file mode 100644
+index 0000000..431cf60
+--- /dev/null
++++ b/app/src/main/java/org/lineageos/aperture/models/CameraZoomGroup.kt
+@@ -0,0 +1,36 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++package org.lineageos.aperture.models
++
++/** Routes a user-facing zoom across explicitly configured independent cameras. */
++class CameraZoomGroup(val lenses: List<Lens>) {
++    data class Lens(val cameraId: String, val base: Float, val minimum: Float, val maximum: Float)
++    data class Route(val cameraId: String, val localZoom: Float, val globalZoom: Float)
++
++    init {
++        require(lenses.size >= 2 && lenses.map { it.cameraId }.distinct().size == lenses.size)
++        require(lenses.all { it.base.isFinite() && it.base > 0f &&
++            it.minimum.isFinite() && it.minimum > 0f && it.maximum.isFinite() && it.maximum >= it.minimum })
++    }
++    val minimum = lenses.minOf { it.base * it.minimum }
++    val maximum = lenses.maxOf { it.base * it.maximum }
++
++    fun route(value: Float, lockedCameraId: String? = null): Route? {
++        if (!value.isFinite()) return null
++        val choices = if (lockedCameraId == null) lenses else lenses.filter { it.cameraId == lockedCameraId }
++        if (choices.isEmpty()) return null
++        val min = choices.minOf { it.base * it.minimum }
++        val max = choices.maxOf { it.base * it.maximum }
++        val zoom = value.coerceIn(min, max)
++        val lens = choices.filter { zoom >= it.base * it.minimum && zoom <= it.base * it.maximum }
++            .maxByOrNull { it.base } ?: return null
++        return Route(lens.cameraId, (zoom / lens.base).coerceIn(lens.minimum, lens.maximum), zoom)
++    }
++
++    // Match CameraX linear zoom: linear field-of-view, rather than linear magnification.
++    fun fromLinear(progress: Float, min: Float = minimum, max: Float = maximum): Float =
++        if (min == max) min else 1f / (1f / min + progress.coerceIn(0f, 1f) * (1f / max - 1f / min))
++
++    fun toLinear(zoom: Float, min: Float = minimum, max: Float = maximum): Float =
++        if (min == max) 0f else ((1f / zoom.coerceIn(min, max) - 1f / min) /
++            (1f / max - 1f / min)).coerceIn(0f, 1f)
++}
+diff --git a/app/src/main/java/org/lineageos/aperture/ui/LensSelectorLayout.kt b/app/src/main/java/org/lineageos/aperture/ui/LensSelectorLayout.kt
+index 85ebfbe..53716b9 100644
+--- a/app/src/main/java/org/lineageos/aperture/ui/LensSelectorLayout.kt
++++ b/app/src/main/java/org/lineageos/aperture/ui/LensSelectorLayout.kt
+@@ -79,6 +79,9 @@ class LensSelectorLayout @JvmOverloads constructor(
+         buttonToCamera.clear()
+         buttonToZoomRatio.clear()
+ 
++        if (activeCamera.cameraId in cameraViewModel?.overlayConfiguration?.zoomCameraRatios.orEmpty()) {
++            currentZoomRatio = cameraViewModel?.groupedZoomRatio ?: 1f
++        }
+         usesLogicalZoomRatio = activeCamera.logicalZoomRatios.size > 1
+ 
+         if (usesLogicalZoomRatio) {
+@@ -99,21 +102,26 @@ class LensSelectorLayout @JvmOverloads constructor(
+                 buttonToApproximateZoomRatio[button] = approximateZoomRatio
+             }
+         } else {
+-            for (camera in availableCameras.sortedBy { it.intrinsicZoomRatio }) {
++            for (camera in availableCameras.sortedBy {
++                cameraViewModel?.overlayConfiguration?.zoomCameraRatios?.get(it.cameraId) ?: it.intrinsicZoomRatio
++            }) {
+                 val button = inflateButton().apply {
+                     setOnClickListener {
+-                        if (!isSelected) {
+-                            buttonToCamera[it]?.let(onCameraChangeCallback)
+-                        } else {
+-                            onResetZoomRatioCallback()
+-                        }
++                        val target = buttonToCamera[it]
++                        val ratios = cameraViewModel?.overlayConfiguration?.zoomCameraRatios.orEmpty()
++                        if (activeCamera.cameraId in ratios && target?.cameraId in ratios) {
++                            ratios[target?.cameraId]?.let(onZoomRatioChangeCallback)
++                        } else if (!isSelected) {
++                            target?.let(onCameraChangeCallback)
++                        } else onResetZoomRatioCallback()
+                     }
+                     text = formatZoomRatio(camera.intrinsicZoomRatio)
+                 }
+ 
+                 addView(button)
+                 buttonToCamera[button] = camera
+-                buttonToApproximateZoomRatio[button] = camera.intrinsicZoomRatio
++                buttonToApproximateZoomRatio[button] =
++                    cameraViewModel?.overlayConfiguration?.zoomCameraRatios?.get(camera.cameraId) ?: camera.intrinsicZoomRatio
+             }
+         }
+ 
+@@ -166,7 +174,11 @@ class LensSelectorLayout @JvmOverloads constructor(
+     @Suppress("SetTextI18n")
+     private fun updateButtonAttributes(button: Button, currentCamera: Boolean) {
+         button.isSelected = currentCamera
+-        val formattedZoomRatio = formatZoomRatio(buttonToApproximateZoomRatio[button]!!)
++        val grouped = buttonToCamera[button]?.cameraId in
++            cameraViewModel?.overlayConfiguration?.zoomCameraRatios.orEmpty()
++        val formattedZoomRatio = formatZoomRatio(
++            if (currentCamera && grouped) currentZoomRatio else buttonToApproximateZoomRatio[button]!!
++        )
+         button.text = if (currentCamera) {
+             "${formattedZoomRatio}×"
+         } else {
+@@ -175,12 +187,15 @@ class LensSelectorLayout @JvmOverloads constructor(
+         buttonToCamera[button]?.cameraId?.let {
+             cameraViewModel?.overlayConfiguration?.cameraNames?.get(it)?.let { name ->
+                 // Dedicated macro/depth cameras are not telephoto zoom levels.
+-                button.text = name
++                if (it !in cameraViewModel?.overlayConfiguration?.zoomCameraRatios.orEmpty()) {
++                    button.text = name
++                }
+                 button.contentDescription = name
+                 button.tooltipText = name
+                 button.layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, 32.px).apply {
+                     setMargins(5)
+                 }
++                button.minimumWidth = 48.px
+                 button.minWidth = 48.px
+                 button.setPadding(8.px, 0, 8.px, 0)
+             }
+@@ -207,6 +222,6 @@ class LensSelectorLayout @JvmOverloads constructor(
+         private val DECIMAL_FORMAT_SYMBOLS = DecimalFormatSymbols(Locale.US)
+ 
+         private val ZOOM_RATIO_FORMATTER = DecimalFormat("0.#", DECIMAL_FORMAT_SYMBOLS)
+-        private val ZOOM_RATIO_FORMATTER_SUB_ONE = DecimalFormat(".#", DECIMAL_FORMAT_SYMBOLS)
++        private val ZOOM_RATIO_FORMATTER_SUB_ONE = DecimalFormat("0.#", DECIMAL_FORMAT_SYMBOLS)
+     }
+ }
+diff --git a/app/src/main/java/org/lineageos/aperture/utils/OverlayConfiguration.kt b/app/src/main/java/org/lineageos/aperture/utils/OverlayConfiguration.kt
+index 52f5e66..3d06246 100644
+--- a/app/src/main/java/org/lineageos/aperture/utils/OverlayConfiguration.kt
++++ b/app/src/main/java/org/lineageos/aperture/utils/OverlayConfiguration.kt
+@@ -20,6 +20,12 @@ import kotlin.math.absoluteValue
+ class OverlayConfiguration(context: Context) {
+     private val resources = context.resources
+ 
++    val zoomCameraRatios = resources.getStringArray(context, R.array.config_zoomCameraRatios)
++        .toList().chunked(2).filter { it.size == 2 }.mapNotNull {
++            it[1].toFloatOrNull()?.takeIf { ratio -> ratio.isFinite() && ratio > 0f }
++                ?.let { ratio -> it[0] to ratio }
++        }.toMap()
++
+     val enablePhotoResolutionSelection = resources.getBoolean(
+         context, R.bool.config_enablePhotoResolutionSelection
+     )
+diff --git a/app/src/main/java/org/lineageos/aperture/viewmodels/CameraViewModel.kt b/app/src/main/java/org/lineageos/aperture/viewmodels/CameraViewModel.kt
+index 6e9e8f5..d78311d 100644
+--- a/app/src/main/java/org/lineageos/aperture/viewmodels/CameraViewModel.kt
++++ b/app/src/main/java/org/lineageos/aperture/viewmodels/CameraViewModel.kt
+@@ -162,6 +162,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application)
+      */
+     val camera = MutableLiveData<Camera>()
+ 
++    // Preserve user-facing zoom while the activity rebinds or rotates.
++    var groupedZoomRatio = 1f
++
+     /**
+      * Current camera mode.
+      */
+diff --git a/app/src/main/res/values/config.xml b/app/src/main/res/values/config.xml
+index 023e4de..e311526 100644
+--- a/app/src/main/res/values/config.xml
++++ b/app/src/main/res/values/config.xml
+@@ -4,6 +4,9 @@
+      SPDX-License-Identifier: Apache-2.0
+ -->
+ <resources>
++    <!-- Pairs (camera ID, zoom relative to the primary lens). Empty disables app routing.
++         This does not advertise a logical camera or alter Camera2 metadata. -->
++    <string-array name="config_zoomCameraRatios" />
+     <!-- Enable auxiliary cameras selector. -->
+     <bool name="config_enableAuxCameras">false</bool>
+ 
+-- 
+2.43.0
+

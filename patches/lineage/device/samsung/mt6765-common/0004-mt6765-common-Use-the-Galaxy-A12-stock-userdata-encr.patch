@@ -1,0 +1,44 @@
+From 3bbdcef268b99fd7baae2afe40ab7d72158084fc Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sat, 19 Dec 2026 14:27:20 -0300
+Subject: [PATCH] mt6765-common: Use the Galaxy A12 stock userdata encryption
+
+The A12 keymaster and kernel are set up for v1 FBE policies without
+metadata encryption (stock fstab: aes-256-xts:aes-256-cts:v1). With the
+Tab A7 Lite options (v2, inlinecrypt_optimized, metadata encryption,
+fscompress) vold failed with init_user0_failed. The kernel also has no
+F2FS compression support.
+---
+ rootdir/etc/fstab.mt6765 | 2 +-
+ vendor.prop              | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/rootdir/etc/fstab.mt6765 b/rootdir/etc/fstab.mt6765
+index 0f6c98c..068e6df 100644
+--- a/rootdir/etc/fstab.mt6765
++++ b/rootdir/etc/fstab.mt6765
+@@ -4,7 +4,7 @@ vendor /vendor ext4 ro wait,avb,logical,first_stage_mount
+ product /product ext4 ro wait,avb,logical,first_stage_mount
+ odm /odm ext4 ro wait,avb,logical,first_stage_mount
+ /dev/block/by-name/md_udc /metadata ext4 noatime,nosuid,nodev,noauto_da_alloc,discard,journal_checksum,data=ordered,errors=panic,sync wait,check,formattable,first_stage_mount
+-/dev/block/platform/bootdevice/by-name/userdata /data f2fs noatime,nosuid,nodev,discard,reserve_root=32768,resgid=1065,fsync_mode=nobarrier,inlinecrypt latemount,wait,check,quota,formattable,reservedsize=128M,checkpoint=fs,fileencryption=aes-256-xts:aes-256-cts:v2+inlinecrypt_optimized,metadata_encryption=aes-256-xts,keydirectory=/metadata/vold/metadata_encryption,fscompress,readahead_size_kb=128
++/dev/block/platform/bootdevice/by-name/userdata /data f2fs noatime,nosuid,nodev,discard,reserve_root=32768,resgid=1065,fsync_mode=nobarrier,inlinecrypt latemount,wait,check,quota,formattable,reservedsize=128M,checkpoint=fs,fileencryption=aes-256-xts:aes-256-cts:v1,readahead_size_kb=128
+ /dev/block/platform/bootdevice/by-name/cache /cache ext4 noatime,nosuid,nodev,noauto_da_alloc,discard,journal_checksum,data=ordered,errors=panic wait,check,formattable
+ /dev/block/platform/bootdevice/by-name/protect1 /mnt/vendor/protect_f ext4 noatime,nosuid,nodev,noauto_da_alloc,discard,journal_checksum,data=ordered,errors=panic wait,check,formattable
+ /dev/block/platform/bootdevice/by-name/protect2 /mnt/vendor/protect_s ext4 noatime,nosuid,nodev,noauto_da_alloc,discard,journal_checksum,data=ordered,errors=panic wait,check,formattable
+diff --git a/vendor.prop b/vendor.prop
+index c6ac586..005152c 100644
+--- a/vendor.prop
++++ b/vendor.prop
+@@ -67,7 +67,7 @@ vendor.camera.mdp.dre.enable=0
+ vendor.debug.camera.expose.aux=1
+ 
+ # DATA
+-ro.crypto.metadata_init_delete_all_keys.enabled=true
++ro.crypto.metadata_init_delete_all_keys.enabled=false
+ ro.crypto.volume.filenames_mode=aes-256-cts
+ ro.vendor.mtk_emmc_support=1
+ ro.vendor.mtk_f2fs_enable=1
+-- 
+2.43.0
+

@@ -1,0 +1,30 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1" # toda segunda: confirma que os commits fixados ainda existem
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: shellcheck scripts/*.sh
+      - name: Formato de manifests/sources.tsv
+        run: |
+          awk -F'\t' '!/^#/ && NF>0 && NF!=7 {print "linha " NR ": " NF " colunas (esperado 7)"; bad=1} END {exit bad}' manifests/sources.tsv
+          awk -F'\t' '!/^#/ && NF>0 && $5 !~ /^[0-9a-f]{40}$/ {print "linha " NR ": commit invalido"; bad=1} END {exit bad}' manifests/sources.tsv
+
+  sources:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Commits fixados existem no remoto
+        run: scripts/fetch-sources.sh --check

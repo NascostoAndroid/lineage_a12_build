@@ -1,0 +1,31 @@
+From 5688913c5511dc230ff0eadc33879961ea91f49c Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sun, 20 Dec 2026 11:10:03 -0300
+Subject: [PATCH 29/40] mt6765: spi4 with two pad selects for the A12 touch
+ controllers
+
+The stock signed dtbo, the only one the A12 bootloader accepts, sets
+num-cs = <2> on spi4 without pad-select. spi-mt65xx needs one pad per
+chip select, so set both in the base dtb.
+---
+ arch/arm64/boot/dts/mediatek/mt6765.dts | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6765.dts b/arch/arm64/boot/dts/mediatek/mt6765.dts
+index 9ae74f6ec..66d1ee004 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6765.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6765.dts
+@@ -2523,7 +2523,9 @@ firmware_class.path=/vendor/firmware kpti=off";
+ 
+ 	spi4: spi@11014000 {
+ 		compatible = "mediatek,mt6765-spi";
+-		mediatek,pad-select = <0>;
++		/* A12: o dtbo de fabrica (o unico aceito pelo bootloader) poe dois chip
++		 * selects no spi4 (ilitek e novatek), e o spi-mt65xx exige um pad por CS */
++		mediatek,pad-select = <0>, <0>;
+ 		reg = <0 0x11014000 0 0x1000>;
+ 		interrupts = <GIC_SPI 95 IRQ_TYPE_LEVEL_LOW>;
+ 		clocks = <&topckgen CLK_TOP_SYSPLL3_D2>,
+-- 
+2.43.0
+

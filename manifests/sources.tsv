@@ -1,0 +1,18 @@
+# Fontes de terceiros fixadas por commit. Gerado/consumido por scripts/fetch-sources.sh
+# grupo	nome_local	url	branch	commit	profundidade(0=completo)	utilidade
+samsung-mt6765-common	device	https://github.com/nhansp/android_device_samsung_mt6765-common	lineage-22.2	bfe48a4988ca03db9298854139ce71eed48f33d5	0	alta: arvore comum Samsung MT6765 em LineageOS 22.2
+samsung-mt6765-common	vendor	https://github.com/nhansp/proprietary_vendor_samsung_mt6765-common	lineage-22.2	8bc93b2546de664559d1f933ee32659c2d44e384	1	media: modelo de lista de blobs (blobs do Tab A7 Lite)
+samsung-mt6765-common	kernel	https://github.com/nhansp/android_kernel_samsung_mt6765	lineage-22.2	90c3c5636a718492983ebda5614184633973685a	1	alta: kernel Samsung MT6765 4.19.325 adaptado ao LineageOS
+samsung-mt6765-common	hardware-mediatek	https://github.com/nhansp/android_hardware_mediatek	lineage-22.2	e476c7968d58cb35c7d0e9dd443607406bdc7be5	0	dependencia da arvore comum
+samsung-mt6765-common	device-gta7lite	https://github.com/nhansp/android_device_samsung_gta7lite	lineage-22.2	906d53c35921a4bf9557c0a8bf82592fdb26312e	0	media: exemplo de arvore especifica sobre a comum
+lineageos	hardware-samsung	https://github.com/LineageOS/android_hardware_samsung	lineage-22.2	0365e8bd547af2644c6c06d903e212ce141587ca	0	dependencia: HALs Samsung oficiais
+lineageos	device-mediatek-sepolicy_vndr	https://github.com/LineageOS/android_device_mediatek_sepolicy_vndr	lineage-22.2	f7495459328b2df377762875b6e3993fb9e2bea8	0	dependencia: sepolicy MediaTek oficial
+samsung-a12	device-lolipuru	https://github.com/lolipuru/android_device_samsung_a12	lineage-22.2-staging	b774bb9ba49f5be958be4d34109e479d186d29e5	0	media: esqueleto LineageOS do A125F (particoes, fstab, dtb)
+samsung-a12	device-twrp-edward0181	https://github.com/edward0181/android_device_samsung_a12	android-12.1	06f7614b236be4e257d51ef739cf5d16c55ccadd	0	media: referencia de recovery e particoes
+samsung-a12	device-twrpdtgen-CXJ1	https://github.com/twrpdtgen/android_device_samsung_a12	a12nsxx-user-12-SP1A.210812.016-A125FXXS6CXJ1-release-keys	4bd54f898043c6ad16ba845e68a033aa3890fb6f	0	media: props e fstab gerados do firmware CXJ1 (A125F)
+samsung-a12	kernel-physwizz-A125M	https://github.com/physwizz/A125M	main	a021f604b4c719e094ac1a222dc0c2bcc10986c3	1	alta: copia do codigo Samsung do A125M (4.19.127) ate obter o oficial CXJ1
+samsung-a12	kernel-edward0181-A125F-S	https://github.com/edward0181/android_kernel_samsung_SM-A125F-SS	main	3a111aa53d45100b1f74d1071243129b6ad63add	1	media: kernel Android 12 (4.19.188) do A125F
+oppo-a5s	kernel	https://github.com/oppo-source/A5S-8.1-kernel-source	master	1b0cdf4884500418c5b4fe2452210cc896ef9c63	1	media: kernel oficial OPPO A5s 4.9.77 (referencia de drivers)
+oppo-a5s	device	https://github.com/CPH1909-Devs/device_oppo_cph1909	lineage-22.2	79df803b408b5d65873f255dd65a0be999418205	0	baixa/media: MT6765 em LineageOS recente
+mediatek-mt6765	device-motorola-common	https://github.com/LineageOS/android_device_motorola_mt6765-common	lineage-24.0	8399d8fec8f084067c8e71d31b703bdf3d9cf3ce	0	alta: padrao oficial LineageOS para MT6765
+mediatek-mt6765	kernel-motorola	https://github.com/LineageOS/android_kernel_motorola_mt6765	lineage-24.0	38762a205e07ab68e34a3a61d6ff9d3211936691	1	alta: kernel oficial LineageOS MT6765 4.19

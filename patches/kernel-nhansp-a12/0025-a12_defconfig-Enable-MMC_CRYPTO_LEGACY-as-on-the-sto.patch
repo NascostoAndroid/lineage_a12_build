@@ -1,0 +1,32 @@
+From 93827ad416d14afc82d81f27a6bf5df81ce8802e Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sun, 20 Dec 2026 05:18:04 -0300
+Subject: [PATCH 25/40] a12_defconfig: Enable MMC_CRYPTO_LEGACY as on the stock
+ A12
+
+The A12 launched with Android 10 and uses the MTK legacy eMMC crypto
+engine (512 byte data units) for its inline encryption.
+---
+ arch/arm64/configs/a12_defconfig | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/arm64/configs/a12_defconfig b/arch/arm64/configs/a12_defconfig
+index 3b9995cea..2aa318958 100644
+--- a/arch/arm64/configs/a12_defconfig
++++ b/arch/arm64/configs/a12_defconfig
+@@ -3624,7 +3624,6 @@ CONFIG_MMC_BLOCK_MINORS=32
+ # CONFIG_SDIO_UART is not set
+ # CONFIG_MMC_TEST is not set
+ CONFIG_MMC_CRYPTO=y
+-# CONFIG_MMC_CRYPTO_LEGACY is not set
+ 
+ #
+ # MMC/SD/SDIO Host Controller Drivers
+@@ -6031,3 +6030,4 @@ CONFIG_SPU_VERIFY=y
+ # CONFIG_MTK_MAGHUB is not set
+ CONFIG_BACKLIGHT_LCD_SUPPORT=y
+ # CONFIG_IKHEADERS is not set
++CONFIG_MMC_CRYPTO_LEGACY=y
+-- 
+2.43.0
+

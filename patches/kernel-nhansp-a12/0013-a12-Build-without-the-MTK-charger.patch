@@ -1,0 +1,39 @@
+From e528c39294498d418173d4288c93553f76cbe8ac Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sat, 19 Dec 2026 19:01:22 -0300
+Subject: [PATCH 13/40] a12: Build without the MTK charger
+
+- rt_pd_manager: set_dynamic_mivr() uses the MTK charger device, guard it
+  like its callers
+- power/supply: do not build sm/sm5714; as on the stock A12 the sm5714
+  charger comes from drivers/battery/charger
+---
+ drivers/misc/mediatek/typec/tcpc/rt_pd_manager.c | 2 +-
+ drivers/power/supply/Makefile                    | 1 -
+ 2 files changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/drivers/misc/mediatek/typec/tcpc/rt_pd_manager.c b/drivers/misc/mediatek/typec/tcpc/rt_pd_manager.c
+index 1b6bc4e80..871a0bcba 100644
+--- a/drivers/misc/mediatek/typec/tcpc/rt_pd_manager.c
++++ b/drivers/misc/mediatek/typec/tcpc/rt_pd_manager.c
+@@ -65,7 +65,7 @@ void __attribute__((weak)) usb_dpdm_pulldown(bool enable)
+ #define V_CHARGER_MIN 4600000 /* 4.6 V */
+ #define V_CHARGER_MIN_1 4400000 /* 4.4 V */
+ #define V_CHARGER_MIN_2 4200000 /* 4.2 V */
+-#ifndef ADAPT_CHARGER_V1
++#if defined(CONFIG_MTK_CHARGER) && !defined(ADAPT_CHARGER_V1)
+ static void set_dynamic_mivr(struct rt_pd_manager_data *rpmd)
+ {
+ 	int ret = 0;
+diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
+index c7629b518..74d99db8a 100644
+--- a/drivers/power/supply/Makefile
++++ b/drivers/power/supply/Makefile
+@@ -184,4 +184,3 @@ obj-$(CONFIG_GXY_HS04_BATT_TIME_TO_FULL) += gxy_battery_ttf_hs04.o
+ ifeq ($(CONFIG_CUSTOM_BATTERY_EXTERNAL_CHANNEL),y)
+ 	obj-y += k6885v1_64_alpha/
+ endif
+-obj-$(CONFIG_CHARGER_SM5714) += sm/sm5714/
+-- 
+2.43.0
+

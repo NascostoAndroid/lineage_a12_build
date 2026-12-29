@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# Gera as listas de blobs do Galaxy A12 a partir do firmware de fabrica desmontado:
+#   - patches/lineage/device/samsung/mt6765-common/0002-*.patch: lista comum filtrada para o que existe
+#     no A12 (sem hashes fixos do Tab A7 Lite) + blobs exclusivos do A12 (blobs-a12-extra.txt)
+#   - device/samsung/a12/proprietary-files.txt: radio (blobs-a12-radio.txt), HALs (blobs-a12-hal.txt), camera (blobs-a12-camera.txt) e TEE do A12
+#   - documentation/compatibility/blobs-ausentes-a12.txt: entradas da lista comum que o A12 nao tem
+# Pode ser executado varias vezes: refaz o commit de filtragem na arvore a cada execucao.
+#
+# Uso: scripts/gen-a12-blob-lists.sh [dump]   (dump com system/ vendor/ odm/ product/)
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+WORK="${A12_WORK:-$HOME/a12-work}"
+DUMP="${1:-$WORK/firmware/A125MUBS6CXJ1/dump}"
+TREE="${LINEAGE_TREE:-$WORK/lineage}"
+COMMON="$TREE/device/samsung/mt6765-common"
+DEVDIR="$ROOT/device/samsung/a12"
+FW="a12ub-user 12 SP1A.210812.016 A125MUBS6CXJ1 release-keys"
+SUBJECT="mt6765-common: Filter blob list for Galaxy A12 ($FW)"
+
+exists() {  # caminho do blob (system/..., vendor/..., odm/..., product/...)
+  local p="$1"
+  case "$p" in
+    system/*|vendor/*|odm/*|product/*) [[ -e "$DUMP/$p" ]] ;;
+    *) [[ -e "$DUMP/system/$p" ]] ;;
+  esac
+}
+
+src_of() {  # caminho de origem de uma linha de proprietary-files
+  local l="${1#-}"
+  l="${l%%|*}"; l="${l%%;*}"; l="${l%%:*}"
+  printf '%s' "$l"
+}
+
+present() {  # imprime as linhas de uma lista cujos arquivos existem no dump
+  { grep -vE '^#|^$' "$1" || true; } | while IFS= read -r p; do
+    if exists "$(src_of "$p")"; then echo "$p"; fi
+  done
+}
+
+# 1. Lista comum: volta ao commit do upstream (descarta os commits do projeto, que estao em
+#    patches/), reaplica os patches que nao sao gerados aqui e refaz a filtragem por cima.
+#    Assim a filtragem sempre parte da lista original, qualquer que seja a ordem dos commits.
+git -C "$COMMON" diff --quiet || { echo "mt6765-common tem mudancas nao commitadas" >&2; exit 1; }
+base=$(git -C "$COMMON" log --format='%H %an' | awk '$2 != "GalaxyA12-LineageOS" {print $1; exit}')
+git -C "$COMMON" reset -q --hard "$base"
+pdir="$ROOT/patches/lineage/device/samsung/mt6765-common"
+for patch in "$pdir"/*.patch; do
+  [[ "$(basename "$patch")" == 0002-* ]] && continue
+  git -C "$COMMON" -c user.name="GalaxyA12-LineageOS" -c user.email="a12-build@localhost" am -q --3way "$patch"
+done
+
+out="$COMMON/proprietary-files.txt"
+missing="$ROOT/documentation/compatibility/blobs-ausentes-a12.txt"
+tmp=$(mktemp); miss=$(mktemp)
+{
+  echo "# Lista comum filtrada para o Galaxy A12 ($FW) por scripts/gen-a12-blob-lists.sh"
+  echo "# Entradas removidas: documentation/compatibility/blobs-ausentes-a12.txt no projeto GalaxyA12-LineageOS"
+} > "$tmp"
+# Secoes mantidas do Tab A7 Lite como estao (hashes fixos), porque precisam casar com o kernel
+# nhansp: a pilha de display e GPU (hwcomposer, gralloc, PQ, PowerVR) conversa direto com os
+# drivers de display e GPU desse kernel. Ver TAB_SECTIONS e extract-a12-blobs.sh.
+TAB_SECTIONS="${TAB_SECTIONS:-# Display}"
+# O driver CCU do kernel nhansp precisa do firmware correspondente do Tab. Com o
+# firmware do A12 a CCU nao inicializa: os timestamps ficam relativos ao stream e
+# o gravador descarta todos os quadros. Preserve o arquivo original do vendor do Tab.
+TAB_FILES="${TAB_FILES:-vendor/firmware/lib3a.ccu}"
+section=""
+while IFS= read -r line || [[ -n "$line" ]]; do
+  if [[ "$line" == "# "* ]]; then section="$line"; fi
+  if [[ -z "$line" || "$line" == \#* ]]; then echo "$line" >> "$tmp"; continue; fi
+  if grep -qxF "$section" <<< "$TAB_SECTIONS" || grep -qxF "$(src_of "$line")" <<< "$TAB_FILES"; then
+    # do Tab A7 Lite: fixa o hash da versao no Git do vendor comum (a lista do Tab nao tem hashes)
+    entry="${line%%|*}"; dst="${entry%%;*}"; dst="${dst#-}"; [[ "$dst" == *:* ]] && dst="${dst#*:}"
+    sha=$(git -C "$TREE/vendor/samsung/mt6765-common" show "HEAD:proprietary/$dst" 2>/dev/null | sha1sum | cut -d' ' -f1)
+    if git -C "$TREE/vendor/samsung/mt6765-common" cat-file -e "HEAD:proprietary/$dst" 2>/dev/null; then
+      echo "$entry|$sha" >> "$tmp"
+    else
+      echo "Sem $dst no Git do vendor comum" >&2; exit 1
+    fi
+  elif exists "$(src_of "$line")"; then
+    echo "${line%%|*}" >> "$tmp"     # remove hash fixo do Tab A7 Lite
+  else
+    echo "$line" >> "$miss"
+  fi
+done < "$out"
+{
+  echo
+  echo "# Exclusivos do A12 (dependencias encontradas no build; device/samsung/a12/blobs-a12-extra.txt)"
+  present "$DEVDIR/blobs-a12-extra.txt"
+} >> "$tmp"
+mv "$tmp" "$out"
+{ echo "# Entradas de mt6765-common/proprietary-files.txt (Tab A7 Lite) ausentes no firmware $FW"; sort "$miss"; } > "$missing"
+rm -f "$miss"
+
+git -C "$COMMON" -c user.name="GalaxyA12-LineageOS" -c user.email="a12-build@localhost" commit -q -am \
+  "$SUBJECT
+
+Generated by scripts/gen-a12-blob-lists.sh from the stock firmware dump.
+Entries missing on the A12 are dropped, pinned hashes are removed and
+A12-only dependencies are appended.
+
+Co-Authored-By: GPT-6 Codex <noreply@openai.com>"
+pdir="$ROOT/patches/lineage/device/samsung/mt6765-common"
+rm -f "$pdir"/0002-*.patch
+git -C "$COMMON" format-patch -1 --start-number 2 -o "$pdir" >/dev/null
+
+# 2. Lista do aparelho: radio + TEE presente no A12
+dev="$DEVDIR/proprietary-files.txt"
+{
+  echo "# Unpinned blobs from $FW"
+  echo "# Gerado por scripts/gen-a12-blob-lists.sh"
+  echo
+  echo "# Radio"
+  present "$DEVDIR/blobs-a12-radio.txt"
+  echo
+  echo "# HALs (sensores e biometria)"
+  present "$DEVDIR/blobs-a12-hal.txt"
+  echo
+  echo "# Camera (provider da Samsung)"
+  present "$DEVDIR/blobs-a12-camera.txt"
+  echo
+  echo "# TEE"
+  (cd "$DUMP" && find vendor/tee -type f | sort)
+} > "$dev.new"
+mv "$dev.new" "$dev"
+
+echo "Comum: $(grep -cvE '^#|^$' "$out") entradas"
+echo "A12:   $(grep -cvE '^#|^$' "$dev") entradas"

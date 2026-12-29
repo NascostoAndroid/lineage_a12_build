@@ -1,0 +1,49 @@
+From 79d1c72067420ac089d87fa20e6ecfca91db868a Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sun, 20 Dec 2026 17:46:30 -0300
+Subject: [PATCH] mt6765-common: audio: Add the earpiece for phones
+
+The Galaxy Tab A7 Lite has no earpiece, so calls on the Galaxy A12 went
+to the loudspeaker. Earpiece port, attached device and route as in the
+A12 stock audio_policy_configuration.xml.
+---
+ audio/audio_policy_configuration.xml | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/audio/audio_policy_configuration.xml b/audio/audio_policy_configuration.xml
+index 57f8920..1f32135 100644
+--- a/audio/audio_policy_configuration.xml
++++ b/audio/audio_policy_configuration.xml
+@@ -47,6 +47,7 @@
+         <module name="primary" halVersion="3.0">
+             <attachedDevices>
+                 <item>Speaker</item>
++                <item>Earpiece</item>
+                 <item>Built-In Mic</item>
+                 <item>Built-In Back Mic</item>
+                 <item>FM Tuner In</item>
+@@ -104,6 +105,12 @@
+             </mixPorts>
+             <devicePorts>
+                 <!-- Output devices declaration, i.e. Sink DEVICE PORT -->
++                <devicePort tagName="Earpiece" type="AUDIO_DEVICE_OUT_EARPIECE" role="sink">
++                    <profile name="" format="AUDIO_FORMAT_PCM_32_BIT"
++                             samplingRates="44100 48000" channelMasks="AUDIO_CHANNEL_OUT_MONO"/>
++                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
++                             samplingRates="44100 48000" channelMasks="AUDIO_CHANNEL_OUT_MONO"/>
++                </devicePort>
+                 <devicePort tagName="Speaker" role="sink" type="AUDIO_DEVICE_OUT_SPEAKER">
+                     <profile name="" format="AUDIO_FORMAT_PCM_32_BIT"
+                              samplingRates="44100 48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+@@ -221,6 +228,8 @@
+             </devicePorts>
+             <!-- route declaration, i.e. list all available sources for a given sink -->
+             <routes>
++                <route type="mix" sink="Earpiece"
++                       sources="primary output,deep_buffer,Voice Call In"/>
+                 <route type="mix" sink="Speaker"
+                        sources="primary output,deep_buffer,FM Tuner In,Voice Call In"/>
+                 <route type="mix" sink="Wired Headset"
+-- 
+2.43.0
+

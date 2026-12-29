@@ -1,0 +1,53 @@
+From 454752754395ce9ffc81ce3ad11b1516fe66f72b Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sat, 19 Dec 2026 19:03:31 -0300
+Subject: [PATCH 16/40] a12: One vbus_notifier and no tablet SAR sensor
+
+Build only the LEGO vbus_notifier the A12 muic/pdic drivers use, and turn
+off the Tab A7 Lite SAR sensor (the A12 has the a96t3x6 grip sensor).
+---
+ arch/arm64/configs/a12_defconfig | 4 ++--
+ drivers/samsung/misc/Makefile    | 1 -
+ 2 files changed, 2 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm64/configs/a12_defconfig b/arch/arm64/configs/a12_defconfig
+index 2cde689f7..406f7e65c 100644
+--- a/arch/arm64/configs/a12_defconfig
++++ b/arch/arm64/configs/a12_defconfig
+@@ -1735,7 +1735,6 @@ CONFIG_CUSTOM_KERNEL_UNCALI_MAG_SENSOR=y
+ # CONFIG_MTK_LINEARACCHUB is not set
+ # CONFIG_MTK_ORIENTHUB is not set
+ # CONFIG_MTK_UNCALI_ACCHUB is not set
+-CONFIG_CUSTOM_KERNEL_SAR_SENSOR=y
+ CONFIG_SENSORS=y
+ CONFIG_INPUT_MISC=y
+ # CONFIG_INPUT_SX933x is not set
+@@ -2440,7 +2439,6 @@ CONFIG_SERIO_LIBPS2=y
+ # CONFIG_SERIO_GPIO_PS2 is not set
+ # CONFIG_USERIO is not set
+ # CONFIG_GAMEPORT is not set
+-CONFIG_SAR_MODE_DETECT=y
+ 
+ #
+ # Character devices
+@@ -6016,3 +6014,5 @@ CONFIG_IIO_KFIFO_BUF=y
+ # CONFIG_BATT_TIME_TO_FULL is not set
+ # CONFIG_BATTERY_MT6357 is not set
+ # CONFIG_BATTERY_MT6359 is not set
++# CONFIG_CUSTOM_KERNEL_SAR_SENSOR is not set
++# CONFIG_SAR_MODE_DETECT is not set
+diff --git a/drivers/samsung/misc/Makefile b/drivers/samsung/misc/Makefile
+index 53f5fe826..bf0ec26ef 100644
+--- a/drivers/samsung/misc/Makefile
++++ b/drivers/samsung/misc/Makefile
+@@ -12,7 +12,6 @@ obj-$(CONFIG_SEC_BOOTSTAT)		+= sec_bootstat.o
+ # Samsung NAD Feature
+ obj-$(CONFIG_SEC_NAD)			+= sec_nad.o
+ # Samsung USB Feature
+-obj-$(CONFIG_VBUS_NOTIFIER)		+= vbus_notifier.o
+ obj-$(CONFIG_CABLE_TYPE_NOTIFIER)	+= cable_type_notifier.o
+ 
+ obj-$(CONFIG_SEC_MISC)			+= sec_chipid.o
+-- 
+2.43.0
+

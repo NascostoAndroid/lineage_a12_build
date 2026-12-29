@@ -1,0 +1,53 @@
+From d9d4c95379ed66f05b113fcd3d1045c3a0feefdd Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sun, 20 Dec 2026 11:36:42 -0300
+Subject: [PATCH 32/40] a12_defconfig: built-in firmware dir and no cable type
+ notifier, as on the stock A12
+
+EXTRA_FIRMWARE_DIR only exists with a non-empty EXTRA_FIRMWARE, so the
+ILI9881X firmware moves there (as the stock kernel does with its touch
+firmware). CABLE_TYPE_NOTIFIER makes usb20 wait for the MTK charger cable
+type, which the A12 does not use (sm5714 + MUIC): USB never turned on.
+---
+ arch/arm64/configs/a12_defconfig | 5 +++--
+ firmware/Makefile                | 1 -
+ 2 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm64/configs/a12_defconfig b/arch/arm64/configs/a12_defconfig
+index 2aa318958..72c0f5b59 100644
+--- a/arch/arm64/configs/a12_defconfig
++++ b/arch/arm64/configs/a12_defconfig
+@@ -1352,7 +1352,8 @@ CONFIG_PREVENT_FIRMWARE_BUILD=y
+ # Firmware loader
+ #
+ CONFIG_FW_LOADER=y
+-CONFIG_EXTRA_FIRMWARE=""
++CONFIG_EXTRA_FIRMWARE="tsp_ilitek/ili9881x_a12.hex"
++CONFIG_EXTRA_FIRMWARE_DIR="firmware"
+ CONFIG_FW_LOADER_USER_HELPER=y
+ CONFIG_FW_LOADER_USER_HELPER_FALLBACK=y
+ # CONFIG_FW_CACHE is not set
+@@ -4602,7 +4603,7 @@ CONFIG_SEC_MISC=y
+ #
+ # NOTIFIER configs
+ #
+-CONFIG_CABLE_TYPE_NOTIFIER=y
++# CONFIG_CABLE_TYPE_NOTIFIER is not set
+ 
+ #
+ # Battery drivers
+diff --git a/firmware/Makefile b/firmware/Makefile
+index ada6cf995..46c920726 100644
+--- a/firmware/Makefile
++++ b/firmware/Makefile
+@@ -10,7 +10,6 @@ fwabs := $(addprefix $(srctree)/,$(filter-out /%,$(fwdir)))$(filter /%,$(fwdir))
+ 
+ fw-external-y := $(subst $(quote),,$(CONFIG_EXTRA_FIRMWARE))
+ # Galaxy A12 (do kernel de fabrica)
+-fw-external-$(CONFIG_TOUCHSCREEN_ILITEK_ILI9881X) += tsp_ilitek/ili9881x_a12.hex
+ fw-external-$(CONFIG_TOUCHSCREEN_NT36xxx_HOSTDL_SPI) += tsp_novatek/nt36525_a12_csot.bin tsp_novatek/nt36525_a12_mp_csot.bin \
+ 							tsp_novatek/nt36525_a12_dtc.bin tsp_novatek/nt36525_a12_mp_dtc.bin \
+ 							tsp_novatek/nt36525_a12_boe.bin tsp_novatek/nt36525_a12_mp_boe.bin \
+-- 
+2.43.0
+

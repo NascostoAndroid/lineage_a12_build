@@ -1,0 +1,35 @@
+From ecef66e5e91d647c10da18f7036861d371c60bc4 Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sun, 20 Dec 2026 17:47:32 -0300
+Subject: [PATCH 40/40] misc: a12_compat: leave the touch command alone in the
+ history stub
+
+sec_cmd_store() logs cmd.cmd through sec_debug_tsp_command_history()
+before queueing it. The stub cleared the string, so every sec_cmd reached
+the touch driver empty (not_support_cmd): the hover proximity
+(ear_detect_enable) never turned on during calls.
+---
+ drivers/misc/a12_compat.c | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/misc/a12_compat.c b/drivers/misc/a12_compat.c
+index 51f2c48bc..f362479a0 100644
+--- a/drivers/misc/a12_compat.c
++++ b/drivers/misc/a12_compat.c
+@@ -46,9 +46,10 @@ int __weak get_scp_dump_size(void)
+ 	return 0;
+ }
+ 
+-/* CONFIG_SEC_DEBUG_TSP_LOG is not carried: no command history to report. */
++/*
++ * CONFIG_SEC_DEBUG_TSP_LOG is not carried: the command history is not kept. The argument is the
++ * command being run (sec_cmd_store passes cmd.cmd), so it must be left untouched.
++ */
+ void __weak sec_debug_tsp_command_history(char *buf)
+ {
+-	if (buf)
+-		buf[0] = '\0';
+ }
+-- 
+2.43.0
+

@@ -1,0 +1,689 @@
+From 159300bff193af6ece0d9b783ddc280c51a40d77 Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Thu, 24 Dec 2026 20:17:58 +0000
+Subject: [PATCH] Aperture: Add optional open stereo portrait and photo
+ denoising
+
+Use a device-configured Camera2 main/depth pair, keep mono out of individual controls, support cancellation and honest fallback, and preserve JPEG metadata. Bundle optional OpenCV only on configured devices.
+
+Co-Authored-By: GPT-6 Codex <noreply@openai.com>
+Change-Id: Iafb6738c5f3bed8aba1715ac2f9529e54d49bb36
+---
+ app/Android.bp                                |  19 ++
+ app/proguard-rules.pro                        |   4 +
+ .../org/lineageos/aperture/CameraActivity.kt  | 168 ++++++++++++++++--
+ .../lineageos/aperture/SettingsActivity.kt    |  32 ++++
+ .../aperture/ext/SharedPreferences.kt         |   2 +
+ .../lineageos/aperture/utils/DepthPortrait.kt |  89 ++++++++++
+ .../aperture/utils/NoiseReduction.kt          |  55 ++++++
+ app/src/main/res/values-pt-rBR/depth.xml      |  13 ++
+ app/src/main/res/values/depth.xml             |  14 ++
+ 9 files changed, 383 insertions(+), 13 deletions(-)
+ create mode 100644 app/src/main/java/org/lineageos/aperture/utils/DepthPortrait.kt
+ create mode 100644 app/src/main/java/org/lineageos/aperture/utils/NoiseReduction.kt
+ create mode 100644 app/src/main/res/values-pt-rBR/depth.xml
+ create mode 100644 app/src/main/res/values/depth.xml
+
+diff --git a/app/Android.bp b/app/Android.bp
+index e833153..d1e8814 100644
+--- a/app/Android.bp
++++ b/app/Android.bp
+@@ -7,8 +7,27 @@ package {
+     default_applicable_licenses: ["Android-Apache-2.0"],
+ }
+ 
++soong_config_module_type {
++    name: "aperture_camera_defaults_type",
++    module_type: "java_defaults",
++    config_namespace: "apertureCameraVars",
++    bool_variables: ["depth_portrait"],
++    properties: ["static_libs", "jni_libs", "compile_multilib"],
++}
++aperture_camera_defaults_type {
++    name: "ApertureCameraDefaults",
++    soong_config_variables: {
++        depth_portrait: {
++            static_libs: ["ApertureDepthPortrait"],
++            jni_libs: ["libaperture_opencv_java4", "libaperture_c++_shared"],
++            compile_multilib: "64",
++        },
++    },
++}
++
+ android_app {
+     name: "Aperture",
++    defaults: ["ApertureCameraDefaults"],
+ 
+     srcs: ["src/main/java/**/*.kt"],
+     resource_dirs: ["src/main/res"],
+diff --git a/app/proguard-rules.pro b/app/proguard-rules.pro
+index d985b57..f2dc97b 100644
+--- a/app/proguard-rules.pro
++++ b/app/proguard-rules.pro
+@@ -28,3 +28,7 @@
+ 
+ # Suppress warnings for the dynamically loaded camera extensions library
+ -dontwarn androidx.camera.extensions.impl.advanced.**
++
++# Optional stereo module is called by reflection; OpenCV uses native JNI names.
++-keep class org.lineageos.aperture.processing.** { *; }
++-keep class org.opencv.** { *; }
+diff --git a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+index 6ad2d6e..a6150b9 100644
+--- a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
++++ b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+@@ -197,6 +197,8 @@ import org.lineageos.aperture.utils.MediaStoreUtils
+ import org.lineageos.aperture.utils.PermissionsGatedCallback
+ import org.lineageos.aperture.utils.PermissionsUtils
+ import org.lineageos.aperture.utils.ShortcutsUtils
++import org.lineageos.aperture.utils.NoiseReduction
++import org.lineageos.aperture.utils.DepthPortrait
+ import org.lineageos.aperture.utils.StorageUtils
+ import org.lineageos.aperture.viewmodels.CameraViewModel
+ import java.io.ByteArrayInputStream
+@@ -316,10 +318,42 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+     private val imageAnalyzer by lazy { QrImageAnalyzer(this, lifecycleScope) }
+     private val isGoogleLensAvailable by lazy { GoogleLensUtils.isGoogleLensAvailable(this) }
+ 
++    private val depthPortraitAvailable by lazy { DepthPortrait.available(this) }
++    private var depthFocusX = 0.5
++    private var depthFocusY = 0.5
++    private var depthCancellation: android.os.CancellationSignal? = null
++    private var depthCaptureActive = false
++    private fun isDepthPortrait() = viewModel.photoEffect.value == DepthPortrait.EFFECT &&
++        viewModel.cameraMode.value == CameraMode.PHOTO && viewModel.camera.value?.cameraId == "0" &&
++        viewModel.photoCaptureMode.value != ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG
++    private fun photoEffects(): List<Int> = camera.supportedExtensionModes.toMutableSet().apply {
++        if (depthPortraitAvailable && camera.cameraId == "0" && !singleCaptureMode) add(DepthPortrait.EFFECT)
++    }.toList()
++    private fun rememberDepthFocus(event: MotionEvent) {
++        // PreviewView FILL_CENTER -> full sensor coordinates, with display rotation.
++        val displayRotation = (viewFinder.display?.rotation ?: 0) * 90
++        val rotation = (90 - displayRotation + 360) % 360
++        val sensorAspect = if (rotation % 180 == 0) 4.0 / 3 else 3.0 / 4
++        val viewAspect = viewFinder.width.toDouble() / viewFinder.height.coerceAtLeast(1)
++        var x = event.x.toDouble() / viewFinder.width.coerceAtLeast(1)
++        var y = event.y.toDouble() / viewFinder.height.coerceAtLeast(1)
++        if (viewAspect < sensorAspect) x = .5 + (x - .5) * viewAspect / sensorAspect
++        else y = .5 + (y - .5) * sensorAspect / viewAspect
++        val point = when (rotation) {
++            90 -> y to 1 - x
++            180 -> 1 - x to 1 - y
++            270 -> 1 - y to x
++            else -> x to y
++        }
++        depthFocusX = point.first.coerceIn(.1, .9)
++        depthFocusY = point.second.coerceIn(.1, .9)
++    }
++
+     private var viewFinderTouchEvent: MotionEvent? = null
+     private val gestureDetector by lazy {
+         GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+             override fun onSingleTapUp(e: MotionEvent): Boolean {
++                if (isDepthPortrait()) rememberDepthFocus(e)
+                 viewFinderTouchEvent = e
+                 return false
+             }
+@@ -834,7 +868,7 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+             zoomLevel.progress = if (group != null && bounds != null) {
+                 group.toLinear(viewModel.groupedZoomRatio, bounds.first, bounds.second)
+             } else it.linearZoom
+-            zoomLevel.isVisible = true
++            zoomLevel.isVisible = !isDepthPortrait()
+ 
+             handler.removeMessages(MSG_HIDE_ZOOM_SLIDER)
+             handler.sendMessageDelayed(handler.obtainMessage(MSG_HIDE_ZOOM_SLIDER), 2000)
+@@ -844,7 +878,8 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+             )
+         }
+ 
+-        zoomLevel.onProgressChangedByUser = { progress ->
++        zoomLevel.onProgressChangedByUser = callback@{ progress ->
++            if (isDepthPortrait()) return@callback
+             val group = zoomGroup()
+             if (group != null) {
+                 val bounds = zoomGroupBounds(group)
+@@ -929,6 +964,10 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+             }
+         }
+         lensSelectorLayout.onZoomRatioChangeCallback = {
++            if (isDepthPortrait() && canRestartCamera() && it < 1f) {
++                photoEffect = ExtensionMode.NONE
++                sharedPreferences.photoEffect = ExtensionMode.NONE
++            }
+             smoothZoom(it)
+         }
+         lensSelectorLayout.onResetZoomRatioCallback = {
+@@ -1117,7 +1156,7 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+                 0,
+                 when (photoEffect) {
+                     ExtensionMode.NONE -> R.drawable.ic_blur_off
+-                    ExtensionMode.BOKEH -> R.drawable.ic_effect_bokeh
++                    DepthPortrait.EFFECT, ExtensionMode.BOKEH -> R.drawable.ic_effect_bokeh
+                     ExtensionMode.HDR -> R.drawable.ic_hdr_on
+                     ExtensionMode.NIGHT -> R.drawable.ic_clear_night
+                     ExtensionMode.FACE_RETOUCH -> R.drawable.ic_face_retouching_natural
+@@ -1130,6 +1169,7 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+             effectButton.text = resources.getText(
+                 when (photoEffect) {
+                     ExtensionMode.NONE -> R.string.effect_none
++                    DepthPortrait.EFFECT -> R.string.depth_portrait
+                     ExtensionMode.BOKEH -> R.string.effect_bokeh
+                     ExtensionMode.HDR -> R.string.effect_hdr
+                     ExtensionMode.NIGHT -> R.string.effect_night
+@@ -1244,6 +1284,7 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+     }
+ 
+     override fun onPause() {
++        depthCancellation?.cancel()
+         // Remove location and location updates
+         locationListener.unregister()
+ 
+@@ -1319,8 +1360,13 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+ 
+         cameraState = CameraState.TAKING_PHOTO
+         shutterButton.isEnabled = false
++        if (isDepthPortrait() && sharedPreferences.getBoolean("depth_assistance", true)) {
++            takeDepthPortrait()
++            return
++        }
+ 
+-        val photoOutputStream = if (singleCaptureMode) {
++        val useNoiseReduction = !singleCaptureMode && NoiseReduction.available(this) && sharedPreferences.getBoolean("noise_reduction", false)
++        val photoOutputStream = if (singleCaptureMode || useNoiseReduction) {
+             ByteArrayOutputStream(SINGLE_CAPTURE_PHOTO_BUFFER_INITIAL_SIZE_BYTES)
+         } else {
+             null
+@@ -1363,6 +1409,10 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+                 }
+ 
+                 override fun onImageSaved(output: ImageCapture.OutputFileResults) {
++                    if (useNoiseReduction && photoOutputStream != null) {
++                        saveDenoisedPhoto(photoOutputStream.toByteArray())
++                        return
++                    }
+                     Log.d(LOG_TAG, "Photo capture succeeded: ${output.savedUri}")
+                     cameraState = CameraState.IDLE
+                     shutterButton.isEnabled = true
+@@ -1386,6 +1436,80 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+         )
+     }
+ 
++    private fun saveDenoisedPhoto(original: ByteArray) {
++        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
++        viewModel.cameraExecutor.execute {
++            var fallback = false
++            var uri: Uri? = null
++            try {
++                val jpeg = try { NoiseReduction.reduce(original) }
++                    catch (error: Throwable) { fallback = true; Log.w("ApertureNoise", "Original retained", error); original }
++                uri = NoiseReduction.save(applicationContext, jpeg)
++            } catch (error: Throwable) { Log.e("ApertureNoise", "Photo save failed", error) }
++            runOnUiThread {
++                cameraState = CameraState.IDLE
++                shutterButton.isEnabled = true
++                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
++                uri?.let { onCapturedMedia(it); BroadcastUtils.broadcastNewPicture(this@CameraActivity, it) }
++                if (!isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
++                    if (uri == null || fallback) Toast.makeText(this,
++                        if (uri == null) R.string.photo_processing_error else R.string.noise_fallback, Toast.LENGTH_LONG).show()
++                }
++            }
++        }
++    }
++
++    private fun takeDepthPortrait() {
++        depthCaptureActive = true
++        val cancel = android.os.CancellationSignal().also { depthCancellation = it }
++        val focusX = depthFocusX; val focusY = depthFocusY
++        val light = when (flashMode) { FlashMode.ON, FlashMode.TORCH -> 2; FlashMode.AUTO -> 1; else -> 0 }
++        // Same rear-sensor rotation convention used by CameraX for the captured orientation.
++        val rotation = (90 + screenRotation.offset) % 360
++        val photoLocation = location
++        cameraController.unbind()
++        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
++        Toast.makeText(this, R.string.depth_processing, Toast.LENGTH_SHORT).show()
++        viewModel.cameraExecutor.execute {
++            var saved: Uri? = null
++            var fallback = false
++            var failed = false
++            try {
++                // CameraX closes the HAL asynchronously after unbinding its use cases.
++                Thread.sleep(500)
++                cancel.throwIfCanceled()
++                val photo = DepthPortrait.capture(applicationContext, light, focusX, focusY, cancel)
++                cancel.throwIfCanceled()
++                val processed = if (sharedPreferences.getBoolean("noise_reduction", false)) {
++                    try { photo.copy(jpeg = NoiseReduction.reduce(photo.jpeg)) }
++                    catch (error: Throwable) { Log.w("ApertureNoise", "Portrait retained without denoise", error); photo }
++                } else photo
++                saved = DepthPortrait.save(applicationContext, processed, rotation, photoLocation)
++                fallback = !photo.applied
++            } catch (error: Throwable) {
++                failed = !cancel.isCanceled
++                Log.e("ApertureDepth", "Portrait capture failed", error)
++            } finally {
++                runOnUiThread {
++                    depthCaptureActive = false
++                    depthCancellation = null
++                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
++                    cameraState = CameraState.IDLE
++                    shutterButton.isEnabled = true
++                    if (!isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
++                        bindCameraUseCases()
++                        if (failed || fallback) Toast.makeText(this,
++                            if (failed) R.string.depth_error else R.string.depth_fallback, Toast.LENGTH_LONG).show()
++                    }
++                    saved?.let {
++                        onCapturedMedia(it)
++                        BroadcastUtils.broadcastNewPicture(this@CameraActivity, it)
++                    }
++                }
++            }
++        }
++    }
++
+     private fun captureVideo() {
+         if (cameraState != CameraState.IDLE) {
+             if (cameraController.isRecording) {
+@@ -1468,6 +1592,7 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+      * Rebind cameraProvider use cases
+      */
+     private fun bindCameraUseCases() {
++        if (depthCaptureActive) return
+         // Show blurred preview
+         previewBlurView.freeze()
+         previewBlurView.isVisible = true
+@@ -1512,8 +1637,12 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+             }
+         }
+ 
++        photoCaptureMode = sharedPreferences.photoCaptureMode.takeIf {
++            it != ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG || camera.supportsZsl
++        } ?: ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
++
+         // Fallback to ExtensionMode.NONE if necessary
+-        if (!camera.supportsExtensionMode(photoEffect)) {
++        if (photoEffect !in photoEffects()) {
+             photoEffect = ExtensionMode.NONE
+         }
+ 
+@@ -1522,6 +1651,8 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+             changeFlashMode(FlashMode.OFF)
+         }
+ 
++        if (isDepthPortrait()) photoAspectRatio = AspectRatio.RATIO_4_3
++
+         // Initialize the use case we want and set its properties
+         val cameraUseCases = when (cameraMode) {
+             CameraMode.QR -> {
+@@ -1543,7 +1674,7 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+                             ResolutionSelector.PREFER_CAPTURE_RATE_OVER_HIGHER_RESOLUTION
+                         }
+                     )
+-                if (viewModel.overlayConfiguration.enablePhotoResolutionSelection) {
++                if (viewModel.overlayConfiguration.enablePhotoResolutionSelection && !isDepthPortrait()) {
+                     val value = sharedPreferences.getString("photo_resolution_${camera.cameraId}",
+                         viewModel.overlayConfiguration.defaultPhotoResolutions[camera.cameraId])
+                     val dimensions = value?.split("x")?.mapNotNull { it.toIntOrNull() }
+@@ -1554,6 +1685,9 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+                             .setResolutionFilter { sizes, _ -> sizes.filter { it == size } }
+                     }
+                 }
++                if (isDepthPortrait()) photoResolutionSelector
++                    .setAspectRatioStrategy(AspectRatioStrategy(AspectRatio.RATIO_4_3, AspectRatioStrategy.FALLBACK_RULE_AUTO))
++                    .setResolutionStrategy(ResolutionStrategy(Size(4000, 3000), ResolutionStrategy.FALLBACK_RULE_NONE))
+                 cameraController.imageCaptureResolutionSelector = photoResolutionSelector.build()
+                 CameraController.IMAGE_CAPTURE
+             }
+@@ -1591,17 +1725,13 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+             }
+         }
+ 
+-        photoCaptureMode = sharedPreferences.photoCaptureMode.takeIf {
+-            it != ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG || camera.supportsZsl
+-        } ?: ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
+-
+         // Only photo mode supports vendor extensions for now
+         val cameraSelector = if (
+             cameraMode == CameraMode.PHOTO &&
+             photoCaptureMode != ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG
+         ) {
+             viewModel.extensionsManager.getExtensionEnabledCameraSelector(
+-                camera.cameraSelector, photoEffect
++                camera.cameraSelector, if (photoEffect == DepthPortrait.EFFECT) ExtensionMode.NONE else photoEffect
+             )
+         } else {
+             camera.cameraSelector
+@@ -1616,9 +1746,11 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+ 
+         // Bind camera controller to lifecycle
+         cameraController.bindToLifecycle(this)
++        if (isDepthPortrait()) cameraController.setZoomRatio(1f)
+ 
+         // Observe camera state
+         camera.cameraState.observe(this) { cameraState ->
++            if (depthCaptureActive) return@observe
+             cameraState.error?.let {
+                 // Log the error
+                 Log.e(LOG_TAG, "Error: code: ${it.code}, type: ${it.type}", it.cause)
+@@ -1933,7 +2065,9 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+                 cameraState == CameraState.IDLE || cameraMode == CameraMode.VIDEO
+             effectButton.isVisible = cameraMode == CameraMode.PHOTO &&
+                     photoCaptureMode != ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG &&
+-                    camera.supportedExtensionModes.size > 1
++                    photoEffects().size > 1
++            effectButton.isEnabled = cameraState == CameraState.IDLE
++            aspectRatioButton.isEnabled = cameraState == CameraState.IDLE && !isDepthPortrait()
+             videoQualityButton.isEnabled =
+                 cameraState == CameraState.IDLE && supportedVideoQualities.size > 1
+             videoFrameRateButton.isEnabled =
+@@ -2156,10 +2290,16 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+ 
+         val currentExtensionMode = photoEffect
+ 
+-        camera.supportedExtensionModes.next(currentExtensionMode)?.takeUnless {
++        photoEffects().next(currentExtensionMode)?.takeUnless {
+             it == currentExtensionMode
+         }?.let {
+             photoEffect = it
++            if (it == DepthPortrait.EFFECT) {
++                photoAspectRatio = AspectRatio.RATIO_4_3
++                depthFocusX = .5; depthFocusY = .5
++                viewModel.groupedZoomRatio = 1f
++                pendingGroupedZoom = 1f
++            }
+ 
+             sharedPreferences.photoEffect = it
+ 
+@@ -2502,6 +2642,7 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+     } else cameraController.zoomState.value?.zoomRatio ?: 1f
+ 
+     private fun applyGroupedZoom(zoomRatio: Float) {
++        if (isDepthPortrait()) return
+         val group = zoomGroup() ?: return
+         val generation = ++groupedZoomRequestGeneration
+         Log.d("ApertureZoom", "Request camera=${camera.cameraId} global=$zoomRatio switching=$groupedZoomSwitching")
+@@ -2542,6 +2683,7 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+     }
+ 
+     private fun smoothZoom(zoomRatio: Float) {
++        if (isDepthPortrait()) return
+         if (zoomGroup() != null) {
+             applyGroupedZoom(zoomRatio)
+             return
+diff --git a/app/src/main/java/org/lineageos/aperture/SettingsActivity.kt b/app/src/main/java/org/lineageos/aperture/SettingsActivity.kt
+index 8f1c797..5776f73 100644
+--- a/app/src/main/java/org/lineageos/aperture/SettingsActivity.kt
++++ b/app/src/main/java/org/lineageos/aperture/SettingsActivity.kt
+@@ -40,6 +40,7 @@ import org.lineageos.aperture.ext.stringToGestureAction
+ import org.lineageos.aperture.models.HardwareKey
+ import org.lineageos.aperture.utils.CameraSoundsUtils
+ import org.lineageos.aperture.utils.PermissionsUtils
++import org.lineageos.aperture.utils.DepthPortrait
+ import org.lineageos.aperture.utils.OverlayConfiguration
+ import kotlin.reflect.safeCast
+ 
+@@ -205,6 +206,36 @@ class SettingsActivity : AppCompatActivity(R.layout.activity_settings) {
+             photoCaptureMode.onPreferenceChangeListener = photoCaptureModePreferenceChangeListener
+             enableZsl.isEnabled = photoCaptureMode.value == "minimize_latency"
+ 
++            if (org.lineageos.aperture.utils.NoiseReduction.available(requireContext())) {
++                preferenceScreen.addPreference(SwitchPreference(requireContext()).apply {
++                    key = "noise_reduction"
++                    setDefaultValue(false)
++                    setTitle(R.string.noise_title)
++                    setSummary(R.string.noise_summary)
++                    isIconSpaceReserved = false
++                })
++            }
++            if (DepthPortrait.available(requireContext())) {
++                preferenceScreen.addPreference(SwitchPreference(requireContext()).apply {
++                    key = "depth_assistance"
++                    setDefaultValue(true)
++                    setTitle(R.string.depth_assistance_title)
++                    setSummary(R.string.depth_assistance_summary)
++                    isIconSpaceReserved = false
++                })
++                preferenceScreen.addPreference(Preference(requireContext()).apply {
++                    setTitle(R.string.depth_licenses_title)
++                    isIconSpaceReserved = false
++                    setOnPreferenceClickListener {
++                        androidx.appcompat.app.AlertDialog.Builder(requireContext())
++                            .setTitle(R.string.depth_licenses_title)
++                            .setMessage(requireContext().assets.open("depth-licenses.txt").bufferedReader().use { it.readText() })
++                            .setPositiveButton(android.R.string.ok, null).show()
++                        true
++                    }
++                })
++            }
++
+             val config = OverlayConfiguration(requireContext())
+             if (config.enablePhotoResolutionSelection) {
+                 val manager = requireContext().getSystemService(CameraManager::class.java)
+@@ -214,6 +245,7 @@ class SettingsActivity : AppCompatActivity(R.layout.activity_settings) {
+                 }
+                 preferenceScreen.addPreference(category)
+                 for (id in manager.cameraIdList) {
++                    if (DepthPortrait.available(requireContext()) && id == "52") continue
+                     if (config.cameraNames.isNotEmpty() && id !in config.cameraNames) continue
+                     val streams = manager.getCameraCharacteristics(id).get(
+                         CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP
+diff --git a/app/src/main/java/org/lineageos/aperture/ext/SharedPreferences.kt b/app/src/main/java/org/lineageos/aperture/ext/SharedPreferences.kt
+index 1f44e26..4ec3e24 100644
+--- a/app/src/main/java/org/lineageos/aperture/ext/SharedPreferences.kt
++++ b/app/src/main/java/org/lineageos/aperture/ext/SharedPreferences.kt
+@@ -204,6 +204,7 @@ private const val PHOTO_EFFECT_DEFAULT = "none"
+ internal var SharedPreferences.photoEffect: Int
+     get() = when (getString(PHOTO_EFFECT_KEY, PHOTO_EFFECT_DEFAULT)) {
+         "none" -> ExtensionMode.NONE
++        "stereo_portrait" -> org.lineageos.aperture.utils.DepthPortrait.EFFECT
+         "bokeh" -> ExtensionMode.BOKEH
+         "hdr" -> ExtensionMode.HDR
+         "night" -> ExtensionMode.NIGHT
+@@ -216,6 +217,7 @@ internal var SharedPreferences.photoEffect: Int
+         putString(
+             PHOTO_EFFECT_KEY, when (value) {
+                 ExtensionMode.NONE -> "none"
++                org.lineageos.aperture.utils.DepthPortrait.EFFECT -> "stereo_portrait"
+                 ExtensionMode.BOKEH -> "bokeh"
+                 ExtensionMode.HDR -> "hdr"
+                 ExtensionMode.NIGHT -> "night"
+diff --git a/app/src/main/java/org/lineageos/aperture/utils/DepthPortrait.kt b/app/src/main/java/org/lineageos/aperture/utils/DepthPortrait.kt
+new file mode 100644
+index 0000000..fee8ff7
+--- /dev/null
++++ b/app/src/main/java/org/lineageos/aperture/utils/DepthPortrait.kt
+@@ -0,0 +1,89 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++package org.lineageos.aperture.utils
++
++import android.content.Context
++import android.content.ContentValues
++import android.hardware.camera2.CameraManager
++import android.hardware.camera2.CameraCharacteristics
++import android.net.Uri
++import android.os.CancellationSignal
++import android.provider.MediaStore
++import androidx.exifinterface.media.ExifInterface
++import java.io.File
++
++/** Optional device implementation; generic Aperture does not require OpenCV. */
++object DepthPortrait {
++    const val EFFECT = 1001
++    private const val ENGINE = "org.lineageos.aperture.processing.DepthPortraitEngine"
++    data class Photo(val jpeg: ByteArray, val applied: Boolean, val iso: Int, val exposureNs: Long,
++        val focalLength: Float, val aperture: Float, val flash: Int)
++
++    fun available(context: Context): Boolean = runCatching {
++        if (!context.resources.getBoolean(org.lineageos.aperture.R.bool.config_enableDepthPortrait)) return false
++        Class.forName(ENGINE)
++        val manager = context.getSystemService(CameraManager::class.java)
++        val characteristics = manager.getCameraCharacteristics("23")
++        characteristics.physicalCameraIds.containsAll(setOf("0", "52")) &&
++            characteristics.get(CameraCharacteristics.Key<ByteArray>(
++                "samsung.android.logicalMultiCamera.dualCalibration", ByteArray::class.java))?.size == 760
++    }.getOrDefault(false)
++
++    fun capture(context: Context, flash: Int, x: Double, y: Double, cancel: CancellationSignal): Photo {
++        val engine = Class.forName(ENGINE)
++        val result = try {
++            engine.getMethod("capture", Context::class.java, Int::class.javaPrimitiveType,
++                Double::class.javaPrimitiveType, Double::class.javaPrimitiveType, CancellationSignal::class.java)
++                .invoke(null, context, flash, x, y, cancel)
++        } catch (error: java.lang.reflect.InvocationTargetException) {
++            throw error.targetException
++        }
++        val type = result.javaClass
++        return Photo(type.getField("jpeg").get(result) as ByteArray,
++            type.getField("applied").getBoolean(result), type.getField("iso").getInt(result),
++            type.getField("exposureNs").getLong(result), type.getField("focalLength").getFloat(result),
++            type.getField("aperture").getFloat(result), type.getField("flash").getInt(result))
++    }
++
++    fun save(context: Context, photo: Photo, rotation: Int, location: android.location.Location?): Uri {
++        val temporary = File.createTempFile("portrait-", ".jpg", context.cacheDir)
++        try {
++            temporary.writeBytes(photo.jpeg)
++            ExifInterface(temporary).apply {
++                setAttribute(ExifInterface.TAG_ORIENTATION, when (rotation) {
++                    90 -> ExifInterface.ORIENTATION_ROTATE_90
++                    180 -> ExifInterface.ORIENTATION_ROTATE_180
++                    270 -> ExifInterface.ORIENTATION_ROTATE_270
++                    else -> ExifInterface.ORIENTATION_NORMAL
++                }.toString())
++                setAttribute(ExifInterface.TAG_MAKE, android.os.Build.MANUFACTURER)
++                setAttribute(ExifInterface.TAG_MODEL, android.os.Build.MODEL)
++                setAttribute(ExifInterface.TAG_SOFTWARE, "Aperture stereo portrait")
++                setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL,
++                    java.text.SimpleDateFormat("yyyy:MM:dd HH:mm:ss", java.util.Locale.US).format(java.util.Date()))
++                if (photo.iso > 0) setAttribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, photo.iso.toString())
++                if (photo.exposureNs > 0) setAttribute(ExifInterface.TAG_EXPOSURE_TIME, (photo.exposureNs / 1e9).toString())
++                if (photo.focalLength > 0) setAttribute(ExifInterface.TAG_FOCAL_LENGTH, photo.focalLength.toString())
++                if (photo.aperture > 0) setAttribute(ExifInterface.TAG_F_NUMBER, photo.aperture.toString())
++                setAttribute(ExifInterface.TAG_FLASH, photo.flash.toString())
++                if (location != null) setGpsInfo(location)
++                saveAttributes()
++            }
++            val resolver = context.contentResolver
++            val values = ContentValues().apply {
++                put(MediaStore.Images.Media.DISPLAY_NAME, "PORTRAIT_${System.currentTimeMillis()}.jpg")
++                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
++                put(MediaStore.Images.Media.RELATIVE_PATH, "DCIM/Camera")
++                put(MediaStore.Images.Media.IS_PENDING, 1)
++                put(MediaStore.Images.Media.WIDTH, 4000)
++                put(MediaStore.Images.Media.HEIGHT, 3000)
++                put(MediaStore.Images.Media.ORIENTATION, rotation)
++            }
++            val uri = requireNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values))
++            try {
++                requireNotNull(resolver.openOutputStream(uri)).use { output -> temporary.inputStream().use { it.copyTo(output) } }
++                resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
++                return uri
++            } catch (error: Throwable) { resolver.delete(uri, null, null); throw error }
++        } finally { temporary.delete() }
++    }
++}
+diff --git a/app/src/main/java/org/lineageos/aperture/utils/NoiseReduction.kt b/app/src/main/java/org/lineageos/aperture/utils/NoiseReduction.kt
+new file mode 100644
+index 0000000..0b95f48
+--- /dev/null
++++ b/app/src/main/java/org/lineageos/aperture/utils/NoiseReduction.kt
+@@ -0,0 +1,55 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++package org.lineageos.aperture.utils
++import android.content.Context
++import android.graphics.BitmapFactory
++import android.util.Log
++import android.content.ContentValues
++import android.provider.MediaStore
++import android.net.Uri
++
++object NoiseReduction {
++    private const val ENGINE = "org.lineageos.aperture.processing.NoiseReductionEngine"
++    fun available(context: Context) = context.resources.getBoolean(org.lineageos.aperture.R.bool.config_enableDepthPortrait) &&
++        runCatching { Class.forName(ENGINE) }.isSuccess
++    fun reduce(jpeg: ByteArray): ByteArray {
++        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
++        BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, options)
++        require(options.outWidth.toLong() * options.outHeight in 1..16000000L) { "Noise reduction supports up to 16 MP" }
++        val filtered = try { Class.forName(ENGINE).getMethod("reduce", ByteArray::class.java).invoke(null, jpeg) as ByteArray }
++        catch (error: java.lang.reflect.InvocationTargetException) { throw error.targetException }
++        // Preserve APP1 metadata (EXIF/XMP) verbatim; pixel size/geometry did not change.
++        val output = java.io.ByteArrayOutputStream(filtered.size + 65536)
++        output.write(filtered, 0, 2)
++        var offset = 2
++        while (offset + 4 <= jpeg.size && jpeg[offset] == 0xff.toByte()) {
++            val marker = jpeg[offset + 1].toInt() and 255
++            if (marker == 0xda || marker == 0xd9) break
++            val length = ((jpeg[offset + 2].toInt() and 255) shl 8) or (jpeg[offset + 3].toInt() and 255)
++            if (length < 2 || offset + length + 2 > jpeg.size) break
++            if (marker == 0xe1) output.write(jpeg, offset, length + 2)
++            offset += length + 2
++        }
++        output.write(filtered, 2, filtered.size - 2)
++        return output.toByteArray()
++    }
++    fun save(context: Context, jpeg: ByteArray): Uri {
++        val resolver = context.contentResolver
++        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
++        BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, size)
++        val exif = androidx.exifinterface.media.ExifInterface(jpeg.inputStream())
++        val uri = requireNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
++            put(MediaStore.Images.Media.DISPLAY_NAME, "PHOTO_${System.currentTimeMillis()}.jpg")
++            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
++            put(MediaStore.Images.Media.RELATIVE_PATH, "DCIM/Camera")
++            put(MediaStore.Images.Media.WIDTH, size.outWidth)
++            put(MediaStore.Images.Media.HEIGHT, size.outHeight)
++            put(MediaStore.Images.Media.ORIENTATION, exif.rotationDegrees)
++            put(MediaStore.Images.Media.IS_PENDING, 1)
++        }))
++        try {
++            requireNotNull(resolver.openOutputStream(uri)).use { it.write(jpeg) }
++            resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
++            return uri
++        } catch (error: Throwable) { resolver.delete(uri, null, null); throw error }
++    }
++}
+diff --git a/app/src/main/res/values-pt-rBR/depth.xml b/app/src/main/res/values-pt-rBR/depth.xml
+new file mode 100644
+index 0000000..db49405
+--- /dev/null
++++ b/app/src/main/res/values-pt-rBR/depth.xml
+@@ -0,0 +1,13 @@
++<resources>
++    <string name="depth_portrait">Retrato 12 MP</string>
++    <string name="depth_assistance_title">Usar profundidade no Retrato</string>
++    <string name="depth_assistance_summary">Combina a principal e a câmera de profundidade para desfocar o fundo. Os outros modos de foto continuam iguais. Desative para salvar uma foto normal. O flash ilumina toda a captura em conjunto.</string>
++    <string name="depth_processing">Processando retrato…</string>
++    <string name="depth_fallback">Profundidade indisponível nesta cena. Foto normal salva.</string>
++    <string name="depth_error">Não foi possível capturar o retrato. Tente novamente.</string>
++    <string name="depth_licenses_title">Licenças dos efeitos de código aberto</string>
++<string name="noise_title">Redução de ruído nas fotos</string>
++<string name="noise_summary">Filtro suave que preserva bordas. Aumenta o tempo de processamento. Até 16 MP; fotos maiores são salvas sem o filtro.</string>
++<string name="noise_fallback">Não foi possível reduzir o ruído. Foto original salva.</string>
++<string name="photo_processing_error">Não foi possível salvar a foto. Tente novamente.</string>
++</resources>
+diff --git a/app/src/main/res/values/depth.xml b/app/src/main/res/values/depth.xml
+new file mode 100644
+index 0000000..4e9a247
+--- /dev/null
++++ b/app/src/main/res/values/depth.xml
+@@ -0,0 +1,14 @@
++<resources>
++    <bool name="config_enableDepthPortrait">false</bool>
++    <string name="depth_portrait">Portrait 12 MP</string>
++    <string name="depth_assistance_title">Use depth in Portrait</string>
++    <string name="depth_assistance_summary">Combine the main and depth cameras for background blur. Other photo modes are unaffected. Turn off to save a normal photo. Flash illuminates the whole paired capture.</string>
++    <string name="depth_processing">Processing portrait…</string>
++    <string name="depth_fallback">Depth unavailable in this scene. Normal photo saved.</string>
++    <string name="depth_error">Could not capture portrait. Try again.</string>
++    <string name="depth_licenses_title">Open source effect licenses</string>
++<string name="noise_title">Noise reduction in photos</string>
++<string name="noise_summary">Mild edge-preserving filter. Adds processing time. Up to 16 MP; larger photos are saved unchanged.</string>
++<string name="noise_fallback">Could not apply noise reduction. Original photo saved.</string>
++<string name="photo_processing_error">Could not save the photo. Try again.</string>
++</resources>
+-- 
+2.43.0
+

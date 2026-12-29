@@ -1,0 +1,1881 @@
+From ecd596bae0e9feb8a0b9bce30104000a222a97f5 Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sat, 19 Dec 2026 19:04:51 -0300
+Subject: [PATCH 17/40] a12: SCP sensorhub, spu_verify, sec_cmd and weak hs03s
+ hooks
+
+- a12_defconfig: TINYSYS SCP and camera sensor slots as on the stock A12,
+  MTK sensors-1.0 hub off (the A12 uses the Samsung SHUB), LCD and
+  backlight classes for smcdsd, SPU_VERIFY for touch/shub firmware
+- drivers/spu_verify and drivers/input/sec_cmd.c from A125MUBS6CXJ1
+- drivers/misc/a12_compat.c: weak defaults for the tpd and hq_get_boot_mode
+  hooks the shared display and USB code calls
+---
+ arch/arm64/configs/a12_defconfig     |   29 +-
+ drivers/Kconfig                      |    1 +
+ drivers/Makefile                     |    1 +
+ drivers/input/sec_cmd.c              | 1414 ++++++++++++++------------
+ drivers/misc/Makefile                |    1 +
+ drivers/misc/a12_compat.c            |   31 +
+ drivers/spu_verify/Kconfig           |    8 +
+ drivers/spu_verify/Makefile          |    1 +
+ drivers/spu_verify/spu-sign-verify.c |  193 ++++
+ drivers/spu_verify/spu-sign-verify.h |   78 ++
+ 10 files changed, 1097 insertions(+), 660 deletions(-)
+ create mode 100644 drivers/misc/a12_compat.c
+ create mode 100644 drivers/spu_verify/Kconfig
+ create mode 100644 drivers/spu_verify/Makefile
+ create mode 100644 drivers/spu_verify/spu-sign-verify.c
+ create mode 100644 drivers/spu_verify/spu-sign-verify.h
+
+diff --git a/arch/arm64/configs/a12_defconfig b/arch/arm64/configs/a12_defconfig
+index 406f7e65c..4ec8f5140 100644
+--- a/arch/arm64/configs/a12_defconfig
++++ b/arch/arm64/configs/a12_defconfig
+@@ -1674,11 +1674,8 @@ CONFIG_MTK_CCU=y
+ #
+ # Sensors
+ #
+-CONFIG_MTK_SENSOR_SUPPORT=y
+-CONFIG_MTK_SENSOR_ARCHITECTURE="1.0"
+ # CONFIG_MTK_AUTO_DETECT_ACCELEROMETER is not set
+ CONFIG_CUSTOM_KERNEL_ACCELEROMETER=y
+-CONFIG_MTK_ACCELHUB=y
+ # CONFIG_MTK_MC3410_I2C is not set
+ CONFIG_CUSTOM_KERNEL_ALSPS=y
+ # CONFIG_MTK_AUTO_DETECT_ALSPS is not set
+@@ -1691,7 +1688,6 @@ CONFIG_CUSTOM_KERNEL_ALSPS=y
+ # CONFIG_MTK_ITG1010 is not set
+ # CONFIG_MTK_AUTO_DETECT_MAGNETOMETER is not set
+ CONFIG_CUSTOM_KERNEL_MAGNETOMETER=y
+-CONFIG_MTK_MAGHUB=y
+ # CONFIG_MTK_AKM09918 is not set
+ CONFIG_MTK_HWMON=y
+ # CONFIG_CUSTOM_KERNEL_BAROMETER is not set
+@@ -1912,9 +1908,6 @@ CONFIG_MTK_TASK_TURBO=y
+ #
+ # TinySys
+ #
+-CONFIG_MTK_TINYSYS_SCP_SUPPORT=y
+-CONFIG_MTK_TINYSYS_SCP_CM4_SUPPORT=y
+-CONFIG_MTK_TINYSYS_SCP_LOGGER_SUPPORT=y
+ # CONFIG_MTK_TINYSYS_SCP_RV_SUPPORT is not set
+ CONFIG_MTK_TINYSYS_SSPM_SUPPORT=y
+ # CONFIG_MTK_TINYSYS_SSPM_PLT_SUPPORT is not set
+@@ -6016,3 +6009,25 @@ CONFIG_IIO_KFIFO_BUF=y
+ # CONFIG_BATTERY_MT6359 is not set
+ # CONFIG_CUSTOM_KERNEL_SAR_SENSOR is not set
+ # CONFIG_SAR_MODE_DETECT is not set
++CONFIG_CAMERA_SENSOR0="s5kgm2_mipi_raw"
++CONFIG_CAMERA_SENSOR1="sr846d_mipi_raw"
++CONFIG_CAMERA_SENSOR2="gc5035_mipi_raw"
++CONFIG_CAMERA_SENSOR3="gc02m1b_mipi_mono"
++CONFIG_CAMERA_SENSOR4="gc02m1_mipi_raw"
++CONFIG_CAMERA_SENSOR5=""
++CONFIG_CAMERA_SENSOR0_2=""
++CONFIG_CAMERA_SENSOR1_2="s5k4hayx_mipi_raw"
++CONFIG_CAMERA_SENSOR2_2=""
++CONFIG_CAMERA_SENSOR3_2=""
++CONFIG_CAMERA_SENSOR4_2=""
++CONFIG_CAMERA_SENSOR5_2=""
++CONFIG_MTK_SENSOR_ARCHITECTURE="dummy"
++CONFIG_MTK_TINYSYS_SCP_SUPPORT=y
++CONFIG_MTK_TINYSYS_SCP_CM4_SUPPORT=y
++CONFIG_MTK_TINYSYS_SCP_LOGGER_SUPPORT=y
++CONFIG_LCD_CLASS_DEVICE=y
++CONFIG_BACKLIGHT_CLASS_DEVICE=y
++CONFIG_SPU_VERIFY=y
++# CONFIG_MTK_SENSOR_SUPPORT is not set
++# CONFIG_MTK_ACCELHUB is not set
++# CONFIG_MTK_MAGHUB is not set
+diff --git a/drivers/Kconfig b/drivers/Kconfig
+index 1a10b1792..3a7c346ca 100644
+--- a/drivers/Kconfig
++++ b/drivers/Kconfig
+@@ -253,4 +253,5 @@ source "drivers/usb/typec/sm/sm5714/Kconfig" # ADDED BY LEGO AUTOMATICALLY: DO N
+ source "drivers/battery/charger/sm5714_charger/Kconfig" # ADDED BY LEGO AUTOMATICALLY: DO NOT SUBMIT
+ source "drivers/battery/common/Kconfig" # ADDED BY LEGO AUTOMATICALLY: DO NOT SUBMIT
+ 
++source "drivers/spu_verify/Kconfig"
+ endmenu
+diff --git a/drivers/Makefile b/drivers/Makefile
+index 2b1abba1f..390928b68 100644
+--- a/drivers/Makefile
++++ b/drivers/Makefile
+@@ -208,3 +208,4 @@ obj-y += battery/fuelgauge/sm5714_fuelgauge/ # ADDED BY LEGO AUTOMATICALLY: DO N
+ obj-y += usb/typec/sm/sm5714/ # ADDED BY LEGO AUTOMATICALLY: DO NOT SUBMIT
+ obj-y += battery/charger/sm5714_charger/ # ADDED BY LEGO AUTOMATICALLY: DO NOT SUBMIT
+ obj-y += battery/common/ # ADDED BY LEGO AUTOMATICALLY: DO NOT SUBMIT
++obj-$(CONFIG_SPU_VERIFY) += spu_verify/
+diff --git a/drivers/input/sec_cmd.c b/drivers/input/sec_cmd.c
+index fef2a3f83..eb757c92a 100644
+--- a/drivers/input/sec_cmd.c
++++ b/drivers/input/sec_cmd.c
+@@ -1,653 +1,761 @@
+-/*
+- * sec_cmd.c - samsung factory command driver
+- *
+- * Copyright (C) 2014 Samsung Electronics
+- *
+- * This program is free software; you can redistribute it and/or modify
+- * it under the terms of the GNU General Public License version 2 as
+- * published by the Free Software Foundation.
+- *
+- */
+-
+-#include <linux/input/sec_cmd.h>
+-
+-#define SECLOG                  "[sec_input]"
+-#if defined USE_SEC_CMD_QUEUE
+-static void sec_cmd_store_function(struct sec_cmd_data *data);
+-#endif
+-
+-void sec_cmd_set_cmd_exit(struct sec_cmd_data *data)
+-{
+-	mutex_lock(&data->cmd_lock);
+-	data->cmd_is_running = false;
+-	mutex_unlock(&data->cmd_lock);
+-
+-#ifdef USE_SEC_CMD_QUEUE
+-	mutex_lock(&data->fifo_lock);
+-	if (kfifo_len(&data->cmd_queue)) {
+-		pr_info("%s %s: do next cmd, left cmd[%d]\n", SECLOG, __func__,
+-			(int)(kfifo_len(&data->cmd_queue) / sizeof(struct command)));
+-		mutex_unlock(&data->fifo_lock);
+-
+-		/* check lock	*/
+-		mutex_lock(&data->cmd_lock);
+-		data->cmd_is_running = true;
+-		mutex_unlock(&data->cmd_lock);
+-
+-		data->cmd_state = SEC_CMD_STATUS_RUNNING;
+-		schedule_work(&data->cmd_work.work);
+-
+-	} else {
+-		mutex_unlock(&data->fifo_lock);
+-	}
+-#endif
+-}
+-
+-#if defined USE_SEC_CMD_QUEUE
+-static void cmd_exit_work(struct work_struct *work)
+-{
+-	struct sec_cmd_data *data = container_of(work, struct sec_cmd_data, cmd_work.work);
+-
+-	sec_cmd_store_function(data);
+-}
+-#endif
+-
+-void sec_cmd_set_default_result(struct sec_cmd_data *data)
+-{
+-	char delim = ':';
+-	memset(data->cmd_result, 0x00, SEC_CMD_RESULT_STR_LEN);
+-	memcpy(data->cmd_result, data->cmd, SEC_CMD_STR_LEN);
+-	strncat(data->cmd_result, &delim, 1);
+-}
+-
+-void sec_cmd_set_cmd_result_all(struct sec_cmd_data *data, char *buff, int len, char *item)
+-{
+-	char delim1 = ' ';
+-	char delim2 = ':';
+-	int cmd_result_len;
+-
+-	cmd_result_len = (int)strlen(data->cmd_result_all) + len + 2 + (int)strlen(item);
+-
+-	if (cmd_result_len >= SEC_CMD_RESULT_STR_LEN) {
+-		pr_err("%s %s: cmd length is over (%d)!!", SECLOG, __func__, cmd_result_len);
+-		return;
+-	}
+-
+-	data->item_count++;
+-	strncat(data->cmd_result_all, &delim1, 1);
+-	strncat(data->cmd_result_all, item, strlen(item));
+-	strncat(data->cmd_result_all, &delim2, 1);
+-	strncat(data->cmd_result_all, buff, len);
+-}
+-
+-void sec_cmd_set_cmd_result(struct sec_cmd_data *data, char *buff, int len)
+-{
+-	strncat(data->cmd_result, buff, len);
+-}
+-
+-#ifndef USE_SEC_CMD_QUEUE
+-static ssize_t sec_cmd_store(struct device *dev,
+-		struct device_attribute *devattr, const char *buf, size_t count)
+-{
+-	struct sec_cmd_data *data = dev_get_drvdata(dev);
+-	char *cur, *start, *end;
+-	char buff[SEC_CMD_STR_LEN] = { 0 };
+-	int len, i;
+-	struct sec_cmd *sec_cmd_ptr = NULL;
+-	char delim = ',';
+-	bool cmd_found = false;
+-	int param_cnt = 0;
+-
+-	if (!data) {
+-		pr_err("%s %s: No platform data found\n", SECLOG, __func__);
+-		return -EINVAL;
+-	}
+-
+-	if (strlen(buf) >= SEC_CMD_STR_LEN) {
+-		pr_err("%s %s: cmd length(strlen(buf)) is over (%d,%s)!!\n",
+-				SECLOG, __func__, (int)strlen(buf), buf);
+-		return -EINVAL;
+-	}
+-
+-	if (count >= (unsigned int)SEC_CMD_STR_LEN) {
+-		pr_err("%s %s: cmd length(count) is over (%d,%s)!!\n",
+-				SECLOG, __func__, (unsigned int)count, buf);
+-		return -EINVAL;
+-	}
+-
+-	if (data->cmd_is_running == true) {
+-		pr_err("%s %s: other cmd is running.\n", SECLOG, __func__);
+-		return -EBUSY;
+-	}
+-
+-	/* check lock   */
+-	mutex_lock(&data->cmd_lock);
+-	data->cmd_is_running = true;
+-	mutex_unlock(&data->cmd_lock);
+-
+-	data->cmd_state = SEC_CMD_STATUS_RUNNING;
+-	for (i = 0; i < ARRAY_SIZE(data->cmd_param); i++)
+-		data->cmd_param[i] = 0;
+-
+-	len = (int)count;
+-	if (*(buf + len - 1) == '\n')
+-		len--;
+-
+-	memset(data->cmd, 0x00, ARRAY_SIZE(data->cmd));
+-	memcpy(data->cmd, buf, len);
+-
+-	cur = strchr(buf, (int)delim);
+-	if (cur)
+-		memcpy(buff, buf, cur - buf);
+-	else
+-		memcpy(buff, buf, len);
+-
+-	pr_debug("%s %s: COMMAND = %s\n", SECLOG, __func__, buff);
+-
+-	/* find command */
+-	list_for_each_entry(sec_cmd_ptr, &data->cmd_list_head, list) {
+-		if (!strncmp(buff, sec_cmd_ptr->cmd_name, SEC_CMD_STR_LEN)) {
+-			cmd_found = true;
+-			break;
+-		}
+-	}
+-
+-	/* set not_support_cmd */
+-	if (!cmd_found) {
+-		list_for_each_entry(sec_cmd_ptr, &data->cmd_list_head, list) {
+-			if (!strncmp("not_support_cmd", sec_cmd_ptr->cmd_name,
+-				SEC_CMD_STR_LEN))
+-				break;
+-		}
+-	}
+-
+-	/* parsing parameters */
+-	if (cur && cmd_found) {
+-		cur++;
+-		start = cur;
+-		memset(buff, 0x00, ARRAY_SIZE(buff));
+-
+-		do {
+-			if (*cur == delim || cur - buf == len) {
+-				end = cur;
+-				memcpy(buff, start, end - start);
+-				*(buff + strnlen(buff, ARRAY_SIZE(buff))) = '\0';
+-				if (kstrtoint(buff, 10, data->cmd_param + param_cnt) < 0)
+-					goto err_out;
+-				start = cur + 1;
+-				memset(buff, 0x00, ARRAY_SIZE(buff));
+-				param_cnt++;
+-			}
+-			cur++;
+-		} while ((cur - buf <= len) && (param_cnt < SEC_CMD_PARAM_NUM));
+-	}
+-
+-	if (cmd_found) {
+-		pr_info("%s %s: cmd = %s", SECLOG, __func__, sec_cmd_ptr->cmd_name);
+-		for (i = 0; i < param_cnt; i++) {
+-			if (i == 0)
+-				pr_cont(" param =");
+-			pr_cont(" %d", data->cmd_param[i]);
+-		}
+-		pr_cont("\n");
+-	} else {
+-		pr_info("%s %s: cmd = %s(%s)\n", SECLOG, __func__, buff, sec_cmd_ptr->cmd_name);
+-	}
+-
+-	sec_cmd_ptr->cmd_func(data);
+-
+-err_out:
+-	return count;
+-}
+-
+-#else	/* defined USE_SEC_CMD_QUEUE */
+-static void sec_cmd_store_function(struct sec_cmd_data *data)
+-{
+-	char *cur, *start, *end;
+-	char buff[SEC_CMD_STR_LEN] = { 0 };
+-	int len, i;
+-	struct sec_cmd *sec_cmd_ptr = NULL;
+-	char delim = ',';
+-	bool cmd_found = false;
+-	int param_cnt = 0;
+-	int ret;
+-	const char *buf;
+-	size_t count;
+-	struct command cmd = {{0}};
+-
+-	if (!data) {
+-		pr_err("%s %s: No platform data found\n", SECLOG, __func__);
+-		return;
+-	}
+-
+-	mutex_lock(&data->fifo_lock);
+-	if (kfifo_len(&data->cmd_queue)) {
+-		ret = kfifo_out(&data->cmd_queue, &cmd, sizeof(struct command));
+-		if (!ret) {
+-			pr_err("%s %s: kfifo_out failed, it seems empty, ret=%d\n", SECLOG, __func__, ret);
+-			mutex_unlock(&data->fifo_lock);
+-			return;
+-		}
+-	} else {
+-		pr_err("%s %s: left cmd is nothing\n", SECLOG, __func__);
+-		mutex_unlock(&data->fifo_lock);
+-		return;
+-	}
+-	mutex_unlock(&data->fifo_lock);
+-
+-	buf = cmd.cmd;
+-	count = strlen(buf);
+-
+-	for (i = 0; i < (int)ARRAY_SIZE(data->cmd_param); i++)
+-		data->cmd_param[i] = 0;
+-
+-	len = (int)count;
+-	if (*(buf + len - 1) == '\n')
+-		len--;
+-
+-	memset(data->cmd, 0x00, ARRAY_SIZE(data->cmd));
+-	memcpy(data->cmd, buf, len);
+-
+-	cur = strchr(buf, (int)delim);
+-	if (cur)
+-		memcpy(buff, buf, cur - buf);
+-	else
+-		memcpy(buff, buf, len);
+-
+-	pr_debug("%s %s: COMMAND : %s\n", SECLOG, __func__, buff);
+-
+-	/* find command */
+-	list_for_each_entry(sec_cmd_ptr, &data->cmd_list_head, list) {
+-		if (!strncmp(buff, sec_cmd_ptr->cmd_name, SEC_CMD_STR_LEN)) {
+-			cmd_found = true;
+-			break;
+-		}
+-	}
+-
+-	/* set not_support_cmd */
+-	if (!cmd_found) {
+-		list_for_each_entry(sec_cmd_ptr, &data->cmd_list_head, list) {
+-			if (!strncmp("not_support_cmd", sec_cmd_ptr->cmd_name,
+-				SEC_CMD_STR_LEN))
+-				break;
+-		}
+-	}
+-
+-	/* parsing parameters */
+-	if (cur && cmd_found) {
+-		cur++;
+-		start = cur;
+-		memset(buff, 0x00, ARRAY_SIZE(buff));
+-
+-		do {
+-			if (*cur == delim || cur - buf == len) {
+-				end = cur;
+-				memcpy(buff, start, end - start);
+-				*(buff + strnlen(buff, ARRAY_SIZE(buff))) = '\0';
+-				if (kstrtoint(buff, 10, data->cmd_param + param_cnt) < 0)
+-					return;
+-				start = cur + 1;
+-				memset(buff, 0x00, ARRAY_SIZE(buff));
+-				param_cnt++;
+-			}
+-			cur++;
+-		} while ((cur - buf <= len) && (param_cnt < SEC_CMD_PARAM_NUM));
+-	}
+-
+-	if (cmd_found) {
+-		pr_info("%s %s: cmd = %s", SECLOG, __func__, sec_cmd_ptr->cmd_name);
+-		for (i = 0; i < param_cnt; i++) {
+-			if (i == 0)
+-				pr_cont(" param =");
+-			pr_cont(" %d", data->cmd_param[i]);
+-		}
+-		pr_cont("\n");
+-	} else {
+-		pr_info("%s %s: cmd = %s(%s)\n", SECLOG, __func__, buff, sec_cmd_ptr->cmd_name);
+-	}
+-
+-	sec_cmd_ptr->cmd_func(data);
+-
+-}
+-
+-static ssize_t sec_cmd_store(struct device *dev, struct device_attribute *devattr,
+-			   const char *buf, size_t count)
+-{
+-	struct sec_cmd_data *data = dev_get_drvdata(dev);
+-	struct command cmd = {{0}};
+-	int queue_size;
+-
+-	if (!data) {
+-		pr_err("%s %s: No platform data found\n", SECLOG, __func__);
+-		return -EINVAL;
+-	}
+-
+-	if (strlen(buf) >= SEC_CMD_STR_LEN) {
+-		pr_err("%s %s: cmd length(strlen(buf)) is over (%d,%s)!!\n",
+-				SECLOG, __func__, (int)strlen(buf), buf);
+-		return -EINVAL;
+-	}
+-
+-	if (count >= (unsigned int)SEC_CMD_STR_LEN) {
+-		pr_err("%s %s: cmd length(count) is over (%d,%s)!!\n",
+-				SECLOG, __func__, (unsigned int)count, buf);
+-		return -EINVAL;
+-	}
+-
+-	strncpy(cmd.cmd, buf, count);
+-
+-	mutex_lock(&data->fifo_lock);
+-	queue_size = (kfifo_len(&data->cmd_queue) / sizeof(struct command));
+-
+-	if (kfifo_avail(&data->cmd_queue) && (queue_size < SEC_CMD_MAX_QUEUE)) {
+-		kfifo_in(&data->cmd_queue, &cmd, sizeof(struct command));
+-		pr_info("%s %s: push cmd: %s\n", SECLOG, __func__, cmd.cmd);
+-	} else {
+-		pr_err("%s %s: cmd_queue is full!!\n", SECLOG, __func__);
+-
+-		kfifo_reset(&data->cmd_queue);
+-		pr_err("%s %s: cmd_queue is reset!!\n", SECLOG, __func__);
+-		mutex_unlock(&data->fifo_lock);
+-
+-		mutex_lock(&data->cmd_lock);
+-		data->cmd_is_running = false;
+-		mutex_unlock(&data->cmd_lock);
+-
+-		return -ENOSPC;
+-	}
+-
+-	if (data->cmd_is_running == true) {
+-		pr_err("%s %s: other cmd is running. Wait until previous cmd is done[%d]\n",
+-			SECLOG, __func__, (int)(kfifo_len(&data->cmd_queue) / sizeof(struct command)));
+-		mutex_unlock(&data->fifo_lock);
+-		return -EBUSY;
+-	}
+-	mutex_unlock(&data->fifo_lock);
+-
+-	/* check lock   */
+-	mutex_lock(&data->cmd_lock);
+-	data->cmd_is_running = true;
+-	mutex_unlock(&data->cmd_lock);
+-
+-	data->cmd_state = SEC_CMD_STATUS_RUNNING;
+-	sec_cmd_store_function(data);
+-
+-	return count;
+-}
+-#endif
+-
+-static ssize_t sec_cmd_show_status(struct device *dev,
+-				 struct device_attribute *devattr, char *buf)
+-{
+-	struct sec_cmd_data *data = dev_get_drvdata(dev);
+-	char buff[16] = { 0 };
+-
+-	if (!data) {
+-		pr_err("%s %s: No platform data found\n", SECLOG, __func__);
+-		return -EINVAL;
+-	}
+-
+-	if (data->cmd_state == SEC_CMD_STATUS_WAITING)
+-		snprintf(buff, sizeof(buff), "WAITING");
+-
+-	else if (data->cmd_state == SEC_CMD_STATUS_RUNNING)
+-		snprintf(buff, sizeof(buff), "RUNNING");
+-
+-	else if (data->cmd_state == SEC_CMD_STATUS_OK)
+-		snprintf(buff, sizeof(buff), "OK");
+-
+-	else if (data->cmd_state == SEC_CMD_STATUS_FAIL)
+-		snprintf(buff, sizeof(buff), "FAIL");
+-
+-	else if (data->cmd_state == SEC_CMD_STATUS_NOT_APPLICABLE)
+-		snprintf(buff, sizeof(buff), "NOT_APPLICABLE");
+-
+-	pr_debug("%s %s: %d, %s\n", SECLOG, __func__, data->cmd_state, buff);
+-
+-	return snprintf(buf, SEC_CMD_BUF_SIZE, "%s\n", buff);
+-}
+-
+-static ssize_t sec_cmd_show_status_all(struct device *dev,
+-				 struct device_attribute *devattr, char *buf)
+-{
+-	struct sec_cmd_data *data = dev_get_drvdata(dev);
+-	char buff[16] = { 0 };
+-
+-	if (!data) {
+-		pr_err("%s %s: No platform data found\n", SECLOG, __func__);
+-		return -EINVAL;
+-	}
+-
+-	if (data->cmd_all_factory_state == SEC_CMD_STATUS_WAITING)
+-		snprintf(buff, sizeof(buff), "WAITING");
+-
+-	else if (data->cmd_all_factory_state == SEC_CMD_STATUS_RUNNING)
+-		snprintf(buff, sizeof(buff), "RUNNING");
+-
+-	else if (data->cmd_all_factory_state == SEC_CMD_STATUS_OK)
+-		snprintf(buff, sizeof(buff), "OK");
+-
+-	else if (data->cmd_all_factory_state == SEC_CMD_STATUS_FAIL)
+-		snprintf(buff, sizeof(buff), "FAIL");
+-
+-	else if (data->cmd_all_factory_state == SEC_CMD_STATUS_NOT_APPLICABLE)
+-		snprintf(buff, sizeof(buff), "NOT_APPLICABLE");
+-
+-	pr_debug("%s %s: %d, %s\n", SECLOG, __func__, data->cmd_all_factory_state, buff);
+-
+-	return snprintf(buf, SEC_CMD_BUF_SIZE, "%s\n", buff);
+-}
+-
+-static ssize_t sec_cmd_show_result(struct device *dev,
+-				 struct device_attribute *devattr, char *buf)
+-{
+-	struct sec_cmd_data *data = dev_get_drvdata(dev);
+-	int size;
+-
+-	if (!data) {
+-		pr_err("%s %s: No platform data found\n", SECLOG, __func__);
+-		return -EINVAL;
+-	}
+-
+-	data->cmd_state = SEC_CMD_STATUS_WAITING;
+-	pr_info("%s %s: %s\n", SECLOG, __func__, data->cmd_result);
+-	size = snprintf(buf, SEC_CMD_RESULT_STR_LEN, "%s\n", data->cmd_result);
+-
+-	sec_cmd_set_cmd_exit(data);
+-
+-	return size;
+-}
+-
+-static ssize_t sec_cmd_show_result_all(struct device *dev,
+-				 struct device_attribute *devattr, char *buf)
+-{
+-	struct sec_cmd_data *data = dev_get_drvdata(dev);
+-	int size;
+-
+-	if (!data) {
+-		pr_err("%s %s: No platform data found\n", SECLOG, __func__);
+-		return -EINVAL;
+-	}
+-
+-	data->cmd_state = SEC_CMD_STATUS_WAITING;
+-	pr_info("%s %s: %d, %s\n", SECLOG, __func__, data->item_count, data->cmd_result_all);
+-	size = snprintf(buf, SEC_CMD_RESULT_STR_LEN, "%d%s\n", data->item_count, data->cmd_result_all);
+-
+-	sec_cmd_set_cmd_exit(data);
+-
+-	data->item_count = 0;
+-	memset(data->cmd_result_all, 0x00, SEC_CMD_RESULT_STR_LEN);
+-
+-	return size;
+-}
+-
+-static ssize_t sec_cmd_list_show(struct device *dev,
+-		struct device_attribute *attr, char *buf)
+-{
+-	struct sec_cmd_data *data = dev_get_drvdata(dev);
+-	struct sec_cmd *sec_cmd_ptr = NULL;
+-	char buffer[data->cmd_buffer_size + 30];
+-	char buffer_name[SEC_CMD_STR_LEN];
+-
+-	snprintf(buffer, 30, "++factory command list++\n");
+-
+-	list_for_each_entry(sec_cmd_ptr, &data->cmd_list_head, list) {
+-		if (strncmp(sec_cmd_ptr->cmd_name, "not_support_cmd", 15)) {
+-			snprintf(buffer_name, SEC_CMD_STR_LEN, "%s\n", sec_cmd_ptr->cmd_name);
+-			strncat(buffer, buffer_name, SEC_CMD_STR_LEN);
+-		}
+-	}
+-
+-	return snprintf(buf, SEC_CMD_BUF_SIZE, "%s\n", buffer);
+-}
+-
+-static ssize_t support_feature_show(struct device *dev,
+-		struct device_attribute *attr, char *buf)
+-{
+-	return sprintf(buf,"%x\n", INPUT_FEATURE_ENABLE_SETTINGS_AOT);
+-}
+-
+-static DEVICE_ATTR(cmd, 0220, NULL, sec_cmd_store);
+-static DEVICE_ATTR(cmd_status, 0444, sec_cmd_show_status, NULL);
+-static DEVICE_ATTR(cmd_status_all, 0444, sec_cmd_show_status_all, NULL);
+-static DEVICE_ATTR(cmd_result, 0444, sec_cmd_show_result, NULL);
+-static DEVICE_ATTR(cmd_result_all, 0444, sec_cmd_show_result_all, NULL);
+-static DEVICE_ATTR(cmd_list, 0444, sec_cmd_list_show, NULL);
+-static DEVICE_ATTR(support_feature, 0444, support_feature_show, NULL);
+-
+-static struct attribute *sec_fac_attrs[] = {
+-	&dev_attr_cmd.attr,
+-	&dev_attr_cmd_status.attr,
+-	&dev_attr_cmd_status_all.attr,
+-	&dev_attr_cmd_result.attr,
+-	&dev_attr_cmd_result_all.attr,
+-	&dev_attr_cmd_list.attr,
+-	&dev_attr_support_feature.attr,
+-	NULL,
+-};
+-
+-static struct attribute_group sec_fac_attr_group = {
+-	.attrs = sec_fac_attrs,
+-};
+-
+-
+-int sec_cmd_init(struct sec_cmd_data *data, struct sec_cmd *cmds,
+-			int len, int devt)
+-{
+-	const char *dev_name;
+-	int ret, i;
+-
+-	INIT_LIST_HEAD(&data->cmd_list_head);
+-
+-	data->cmd_buffer_size = 0;
+-	for (i = 0; i < len; i++) {
+-		list_add_tail(&cmds[i].list, &data->cmd_list_head);
+-		if (cmds[i].cmd_name)
+-			data->cmd_buffer_size += strlen(cmds[i].cmd_name) + 1;
+-	}
+-
+-	mutex_init(&data->cmd_lock);
+-
+-	mutex_lock(&data->cmd_lock);
+-	data->cmd_is_running = false;
+-	mutex_unlock(&data->cmd_lock);
+-
+-#ifdef USE_SEC_CMD_QUEUE
+-	if (kfifo_alloc(&data->cmd_queue,
+-		SEC_CMD_MAX_QUEUE * sizeof(struct command), GFP_KERNEL)) {
+-		pr_err("%s %s: failed to alloc queue for cmd\n", SECLOG, __func__);
+-		goto err_alloc_queue;
+-	}
+-	mutex_init(&data->fifo_lock);
+-
+-	INIT_DELAYED_WORK(&data->cmd_work, cmd_exit_work);
+-#endif
+-
+-	if (devt == SEC_CLASS_DEVT_TSP) {
+-		dev_name = SEC_CLASS_DEV_NAME_TSP;
+-
+-	} else if (devt == SEC_CLASS_DEVT_TKEY) {
+-		dev_name = SEC_CLASS_DEV_NAME_TKEY;
+-
+-	} else if (devt == SEC_CLASS_DEVT_WACOM) {
+-		dev_name = SEC_CLASS_DEV_NAME_WACOM;
+-
+-	} else {
+-		pr_err("%s %s: not defined devt=%d\n", SECLOG, __func__, devt);
+-		goto err_get_dev_name;
+-	}
+-
+-	data->fac_dev = sec_device_create(data, dev_name);
+-
+-	if (IS_ERR(data->fac_dev)) {
+-		pr_err("%s %s: failed to create device for the sysfs\n", SECLOG, __func__);
+-		goto err_sysfs_device;
+-	}
+-
+-	dev_set_drvdata(data->fac_dev, data);
+-
+-	ret = sysfs_create_group(&data->fac_dev->kobj, &sec_fac_attr_group);
+-	if (ret < 0) {
+-		pr_err("%s %s: failed to create sysfs group\n", SECLOG, __func__);
+-		goto err_sysfs_group;
+-	}
+-
+-	return 0;
+-
+-err_sysfs_group:
+-#ifdef CONFIG_SEC_SYSFS
+-	sec_device_destroy(data->fac_dev->devt);
+-#else
+-//	device_destroy(sec_class, devt);
+-#endif
+-err_sysfs_device:
+-err_get_dev_name:
+-#ifdef USE_SEC_CMD_QUEUE
+-	mutex_destroy(&data->fifo_lock);
+-	kfifo_free(&data->cmd_queue);
+-err_alloc_queue:
+-#endif
+-	mutex_destroy(&data->cmd_lock);
+-	list_del(&data->cmd_list_head);
+-	return -ENODEV;
+-}
+-
+-void sec_cmd_exit(struct sec_cmd_data *data, int devt)
+-{
+-#ifdef USE_SEC_CMD_QUEUE
+-	struct command cmd = {{0}};
+-	int ret;
+-#endif
+-
+-	pr_info("%s %s", SECLOG, __func__);
+-	sysfs_remove_group(&data->fac_dev->kobj, &sec_fac_attr_group);
+-	dev_set_drvdata(data->fac_dev, NULL);
+-#ifdef CONFIG_SEC_SYSFS
+-	sec_device_destroy(data->fac_dev->devt);
+-#else
+-//	device_destroy(sec_class, devt);
+-#endif
+-#ifdef USE_SEC_CMD_QUEUE
+-	mutex_lock(&data->fifo_lock);
+-	while (kfifo_len(&data->cmd_queue)) {
+-		ret = kfifo_out(&data->cmd_queue, &cmd, sizeof(struct command));
+-		if (!ret) {
+-			pr_err("%s %s: kfifo_out failed, it seems empty, ret=%d\n", SECLOG, __func__, ret);
+-		}
+-		pr_info("%s %s: remove pending commands: %s", SECLOG, __func__, cmd.cmd);
+-	}
+-	mutex_unlock(&data->fifo_lock);
+-	mutex_destroy(&data->fifo_lock);
+-	kfifo_free(&data->cmd_queue);
+-
+-	cancel_delayed_work_sync(&data->cmd_work);
+-	flush_delayed_work(&data->cmd_work);
+-#endif
+-	mutex_destroy(&data->cmd_lock);
+-	list_del(&data->cmd_list_head);
+-}
+-
+-MODULE_DESCRIPTION("Samsung factory command");
+-MODULE_LICENSE("GPL");
+-
+-
++/*
++ * sec_cmd.c - samsung factory command driver
++ *
++ * Copyright (C) 2014 Samsung Electronics
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License version 2 as
++ * published by the Free Software Foundation.
++ *
++ */
++
++#include <linux/input/sec_cmd.h>
++
++#if defined USE_SEC_CMD_QUEUE
++static void sec_cmd_store_function(struct sec_cmd_data *data);
++#endif
++
++void sec_cmd_set_cmd_exit(struct sec_cmd_data *data)
++{
++	mutex_lock(&data->cmd_lock);
++	data->cmd_is_running = false;
++	mutex_unlock(&data->cmd_lock);
++
++#ifdef USE_SEC_CMD_QUEUE
++	mutex_lock(&data->fifo_lock);
++	if (kfifo_len(&data->cmd_queue)) {
++		pr_info("%s %s: do next cmd, left cmd[%d]\n", SECLOG, __func__,
++			(int)(kfifo_len(&data->cmd_queue) / sizeof(struct command)));
++		mutex_unlock(&data->fifo_lock);
++
++		/* check lock	*/
++		mutex_lock(&data->cmd_lock);
++		data->cmd_is_running = true;
++		mutex_unlock(&data->cmd_lock);
++
++		data->cmd_state = SEC_CMD_STATUS_RUNNING;
++		schedule_work(&data->cmd_work.work);
++
++	} else {
++		mutex_unlock(&data->fifo_lock);
++	}
++#endif
++}
++
++#if defined USE_SEC_CMD_QUEUE
++static void cmd_exit_work(struct work_struct *work)
++{
++	struct sec_cmd_data *data = container_of(work, struct sec_cmd_data, cmd_work.work);
++
++	sec_cmd_store_function(data);
++}
++#endif
++
++void sec_cmd_set_default_result(struct sec_cmd_data *data)
++{
++	char delim = ':';
++	memset(data->cmd_result, 0x00, SEC_CMD_RESULT_STR_LEN_EXPAND);
++	memcpy(data->cmd_result, data->cmd, SEC_CMD_STR_LEN);
++	strncat(data->cmd_result, &delim, 1);
++}
++
++void sec_cmd_set_cmd_result_all(struct sec_cmd_data *data, char *buff, int len, char *item)
++{
++	char delim1 = ' ';
++	char delim2 = ':';
++	size_t cmd_result_len;
++
++	cmd_result_len = strlen(data->cmd_result_all) + len + 2 + strlen(item);
++
++	if (cmd_result_len >= (unsigned int)SEC_CMD_RESULT_STR_LEN) {
++		pr_err("%s %s: cmd length is over (%d)!!", SECLOG, __func__, (int)cmd_result_len);
++		return;
++	}
++
++	data->item_count++;
++	strncat(data->cmd_result_all, &delim1, 1);
++	strncat(data->cmd_result_all, item, strlen(item));
++	strncat(data->cmd_result_all, &delim2, 1);
++	strncat(data->cmd_result_all, buff, len);
++}
++
++void sec_cmd_set_cmd_result(struct sec_cmd_data *data, char *buff, int len)
++{
++	if (strlen(buff) >= (unsigned int)SEC_CMD_RESULT_STR_LEN_EXPAND) {
++		pr_err("%s %s: cmd length is over (%d)!!", SECLOG, __func__, (int)strlen(buff));
++		strncat(data->cmd_result, "NG", 2);
++		return;
++	}
++
++	data->cmd_result_expand = (int)strlen(buff) / SEC_CMD_RESULT_STR_LEN;
++	data->cmd_result_expand_count = 0;
++
++	strncat(data->cmd_result, buff, len);
++}
++
++#ifndef USE_SEC_CMD_QUEUE
++static ssize_t sec_cmd_store(struct device *dev,
++		struct device_attribute *devattr, const char *buf, size_t count)
++{
++	struct sec_cmd_data *data = dev_get_drvdata(dev);
++	char *cur, *start, *end;
++	char buff[SEC_CMD_STR_LEN] = { 0 };
++	int len, i;
++	struct sec_cmd *sec_cmd_ptr = NULL;
++	char delim = ',';
++	bool cmd_found = false;
++	int param_cnt = 0;
++
++	if (!data) {
++		pr_err("%s %s: No platform data found\n", SECLOG, __func__);
++		return -EINVAL;
++	}
++
++	if (strnlen(buf, SEC_CMD_STR_LEN) >= SEC_CMD_STR_LEN) {
++		pr_err("%s %s: cmd length(strlen(buf)) is over (%d,%s)!!\n",
++				SECLOG, __func__, (int)strlen(buf), buf);
++		return -EINVAL;
++	}
++
++	if (count >= (unsigned int)SEC_CMD_STR_LEN) {
++		pr_err("%s %s: cmd length(count) is over (%d,%s)!!\n",
++				SECLOG, __func__, (unsigned int)count, buf);
++		return -EINVAL;
++	}
++
++	if (data->cmd_is_running == true) {
++		pr_err("%s %s: other cmd is running.\n", SECLOG, __func__);
++		return -EBUSY;
++	}
++
++	/* check lock   */
++	mutex_lock(&data->cmd_lock);
++	data->cmd_is_running = true;
++	mutex_unlock(&data->cmd_lock);
++
++	data->cmd_state = SEC_CMD_STATUS_RUNNING;
++	for (i = 0; i < ARRAY_SIZE(data->cmd_param); i++)
++		data->cmd_param[i] = 0;
++
++	len = (int)count;
++	if (*(buf + len - 1) == '\n')
++		len--;
++
++	memset(data->cmd, 0x00, ARRAY_SIZE(data->cmd));
++	memcpy(data->cmd, buf, len);
++
++	cur = strchr(buf, (int)delim);
++	if (cur)
++		memcpy(buff, buf, cur - buf);
++	else
++		memcpy(buff, buf, len);
++
++	pr_debug("%s %s: COMMAND = %s\n", SECLOG, __func__, buff);
++
++	/* find command */
++	list_for_each_entry(sec_cmd_ptr, &data->cmd_list_head, list) {
++		if (!strncmp(buff, sec_cmd_ptr->cmd_name, SEC_CMD_STR_LEN)) {
++			cmd_found = true;
++			break;
++		}
++	}
++
++	/* set not_support_cmd */
++	if (!cmd_found) {
++		list_for_each_entry(sec_cmd_ptr, &data->cmd_list_head, list) {
++			if (!strncmp("not_support_cmd", sec_cmd_ptr->cmd_name,
++				SEC_CMD_STR_LEN))
++				break;
++		}
++	}
++
++	/* parsing parameters */
++	if (cur && cmd_found) {
++		cur++;
++		start = cur;
++		memset(buff, 0x00, ARRAY_SIZE(buff));
++
++		do {
++			if (*cur == delim || cur - buf == len) {
++				end = cur;
++				memcpy(buff, start, end - start);
++				*(buff + strnlen(buff, ARRAY_SIZE(buff))) = '\0';
++				if (kstrtoint(buff, 10, data->cmd_param + param_cnt) < 0)
++					goto err_out;
++				start = cur + 1;
++				memset(buff, 0x00, ARRAY_SIZE(buff));
++				param_cnt++;
++			}
++			cur++;
++		} while ((cur - buf <= len) && (param_cnt < SEC_CMD_PARAM_NUM));
++	}
++
++	if (cmd_found) {
++		pr_info("%s %s: cmd = %s", SECLOG, __func__, sec_cmd_ptr->cmd_name);
++		for (i = 0; i < param_cnt; i++) {
++			if (i == 0)
++				pr_cont(" param =");
++			pr_cont(" %d", data->cmd_param[i]);
++		}
++		pr_cont("\n");
++	} else {
++		pr_info("%s %s: cmd = %s(%s)\n", SECLOG, __func__, buff, sec_cmd_ptr->cmd_name);
++	}
++
++	sec_cmd_ptr->cmd_func(data);
++
++err_out:
++	return count;
++}
++
++#else	/* defined USE_SEC_CMD_QUEUE */
++static void sec_cmd_store_function(struct sec_cmd_data *data)
++{
++	char *cur, *start, *end;
++	char buff[SEC_CMD_STR_LEN] = { 0 };
++	int len, i;
++	struct sec_cmd *sec_cmd_ptr = NULL;
++	char delim = ',';
++	bool cmd_found = false;
++	int param_cnt = 0;
++	int ret;
++	const char *buf;
++	size_t count;
++	struct command cmd = {{0}};
++
++	if (!data) {
++		pr_err("%s %s: No platform data found\n", SECLOG, __func__);
++		return;
++	}
++
++	mutex_lock(&data->fifo_lock);
++	if (kfifo_len(&data->cmd_queue)) {
++		ret = kfifo_out(&data->cmd_queue, &cmd, sizeof(struct command));
++		if (!ret) {
++			pr_err("%s %s: kfifo_out failed, it seems empty, ret=%d\n", SECLOG, __func__, ret);
++			mutex_unlock(&data->fifo_lock);
++			return;
++		}
++	} else {
++		pr_err("%s %s: left cmd is nothing\n", SECLOG, __func__);
++		mutex_unlock(&data->fifo_lock);
++		return;
++	}
++	mutex_unlock(&data->fifo_lock);
++
++	buf = cmd.cmd;
++	count = strlen(buf);
++
++	for (i = 0; i < (int)ARRAY_SIZE(data->cmd_param); i++)
++		data->cmd_param[i] = 0;
++
++	len = (int)count;
++	if (*(buf + len - 1) == '\n')
++		len--;
++
++	memset(data->cmd, 0x00, ARRAY_SIZE(data->cmd));
++	memcpy(data->cmd, buf, len);
++
++	cur = strchr(buf, (int)delim);
++	if (cur)
++		memcpy(buff, buf, cur - buf);
++	else
++		memcpy(buff, buf, len);
++
++	pr_debug("%s %s: COMMAND : %s\n", SECLOG, __func__, buff);
++
++	/* find command */
++	list_for_each_entry(sec_cmd_ptr, &data->cmd_list_head, list) {
++		if (!strncmp(buff, sec_cmd_ptr->cmd_name, SEC_CMD_STR_LEN)) {
++			cmd_found = true;
++			break;
++		}
++	}
++
++	/* set not_support_cmd */
++	if (!cmd_found) {
++		list_for_each_entry(sec_cmd_ptr, &data->cmd_list_head, list) {
++			if (!strncmp("not_support_cmd", sec_cmd_ptr->cmd_name,
++				SEC_CMD_STR_LEN))
++				break;
++		}
++	}
++
++	/* parsing parameters */
++	if (cur && cmd_found) {
++		cur++;
++		start = cur;
++		memset(buff, 0x00, ARRAY_SIZE(buff));
++
++		do {
++			if (*cur == delim || cur - buf == len) {
++				end = cur;
++				memcpy(buff, start, end - start);
++				*(buff + strnlen(buff, ARRAY_SIZE(buff))) = '\0';
++				if (kstrtoint(buff, 10, data->cmd_param + param_cnt) < 0)
++					return;
++				start = cur + 1;
++				memset(buff, 0x00, ARRAY_SIZE(buff));
++				param_cnt++;
++			}
++			cur++;
++		} while ((cur - buf <= len) && (param_cnt < SEC_CMD_PARAM_NUM));
++	}
++
++	if (cmd_found) {
++		pr_info("%s %s: cmd = %s", SECLOG, __func__, sec_cmd_ptr->cmd_name);
++		for (i = 0; i < param_cnt; i++) {
++			if (i == 0)
++				pr_cont(" param =");
++			pr_cont(" %d", data->cmd_param[i]);
++		}
++		pr_cont("\n");
++	} else {
++		pr_info("%s %s: cmd = %s(%s)\n", SECLOG, __func__, buff, sec_cmd_ptr->cmd_name);
++	}
++
++	sec_cmd_ptr->cmd_func(data);
++
++	if (cmd_found && sec_cmd_ptr->cmd_log) {
++		char tbuf[32];
++		unsigned long long t;
++		unsigned long nanosec_rem;
++
++		memset(tbuf, 0x00, sizeof(tbuf));
++		t = local_clock();
++		nanosec_rem = do_div(t, 1000000000);
++		snprintf(tbuf, sizeof(tbuf), "[r:%lu.%06lu]",
++				(unsigned long)t,
++				nanosec_rem / 1000);
++
++		sec_debug_tsp_command_history(tbuf);
++	}
++}
++
++static ssize_t sec_cmd_store(struct device *dev, struct device_attribute *devattr,
++			   const char *buf, size_t count)
++{
++	struct sec_cmd_data *data = dev_get_drvdata(dev);
++	struct command cmd = {{0}};
++	struct sec_cmd *sec_cmd_ptr = NULL;
++	int queue_size;
++
++	if (!data) {
++		pr_err("%s %s: No platform data found\n", SECLOG, __func__);
++		return -EINVAL;
++	}
++
++	if (strnlen(buf, SEC_CMD_STR_LEN) >= SEC_CMD_STR_LEN) {
++		pr_err("%s %s: cmd length(strlen(buf)) is over (%d,%s)!!\n",
++				SECLOG, __func__, (int)strlen(buf), buf);
++		return -EINVAL;
++	}
++
++	if (count >= (unsigned int)SEC_CMD_STR_LEN) {
++		pr_err("%s %s: cmd length(count) is over (%d,%s)!!\n",
++				SECLOG, __func__, (unsigned int)count, buf);
++		return -EINVAL;
++	}
++
++	strncpy(cmd.cmd, buf, count);
++
++	list_for_each_entry(sec_cmd_ptr, &data->cmd_list_head, list) {
++		if (!strncmp(cmd.cmd, sec_cmd_ptr->cmd_name, strlen(sec_cmd_ptr->cmd_name))) {
++			if (sec_cmd_ptr->cmd_log) {
++				char task_info[40];
++				char tbuf[32];
++				unsigned long long t;
++				unsigned long nanosec_rem;
++
++				memset(tbuf, 0x00, sizeof(tbuf));
++				t = local_clock();
++				nanosec_rem = do_div(t, 1000000000);
++				snprintf(tbuf, sizeof(tbuf), "[q:%lu.%06lu]",
++						(unsigned long)t,
++						nanosec_rem / 1000);
++
++				snprintf(task_info, 40, "\n[%d:%s]", current->pid, current->comm);
++				sec_debug_tsp_command_history(task_info);
++				sec_debug_tsp_command_history(cmd.cmd);
++				sec_debug_tsp_command_history(tbuf);
++
++			}
++			break;
++		}
++	}
++
++	mutex_lock(&data->fifo_lock);
++	queue_size = (kfifo_len(&data->cmd_queue) / sizeof(struct command));
++
++	if (kfifo_avail(&data->cmd_queue) && (queue_size < SEC_CMD_MAX_QUEUE)) {
++		kfifo_in(&data->cmd_queue, &cmd, sizeof(struct command));
++		pr_info("%s %s: push cmd: %s\n", SECLOG, __func__, cmd.cmd);
++	} else {
++		pr_err("%s %s: cmd_queue is full!!\n", SECLOG, __func__);
++
++		kfifo_reset(&data->cmd_queue);
++		pr_err("%s %s: cmd_queue is reset!!\n", SECLOG, __func__);
++		mutex_unlock(&data->fifo_lock);
++
++		mutex_lock(&data->cmd_lock);
++		data->cmd_is_running = false;
++		mutex_unlock(&data->cmd_lock);
++
++		return -ENOSPC;
++	}
++
++	if (data->cmd_is_running == true) {
++		pr_err("%s %s: other cmd is running. Wait until previous cmd is done[%d]\n",
++			SECLOG, __func__, (int)(kfifo_len(&data->cmd_queue) / sizeof(struct command)));
++		mutex_unlock(&data->fifo_lock);
++		return -EBUSY;
++	}
++	mutex_unlock(&data->fifo_lock);
++
++	/* check lock   */
++	mutex_lock(&data->cmd_lock);
++	data->cmd_is_running = true;
++	mutex_unlock(&data->cmd_lock);
++
++	data->cmd_state = SEC_CMD_STATUS_RUNNING;
++	sec_cmd_store_function(data);
++
++	return count;
++}
++#endif
++
++static ssize_t sec_cmd_show_status(struct device *dev,
++				 struct device_attribute *devattr, char *buf)
++{
++	struct sec_cmd_data *data = dev_get_drvdata(dev);
++	char buff[16] = { 0 };
++
++	if (!data) {
++		pr_err("%s %s: No platform data found\n", SECLOG, __func__);
++		return -EINVAL;
++	}
++
++	if (data->cmd_state == SEC_CMD_STATUS_WAITING)
++		snprintf(buff, sizeof(buff), "WAITING");
++
++	else if (data->cmd_state == SEC_CMD_STATUS_RUNNING)
++		snprintf(buff, sizeof(buff), "RUNNING");
++
++	else if (data->cmd_state == SEC_CMD_STATUS_OK)
++		snprintf(buff, sizeof(buff), "OK");
++
++	else if (data->cmd_state == SEC_CMD_STATUS_FAIL)
++		snprintf(buff, sizeof(buff), "FAIL");
++
++	else if (data->cmd_state == SEC_CMD_STATUS_NOT_APPLICABLE)
++		snprintf(buff, sizeof(buff), "NOT_APPLICABLE");
++
++	else if (data->cmd_state == SEC_CMD_STATUS_EXPAND)
++		snprintf(buff, sizeof(buff), "EXPAND");
++
++	pr_debug("%s %s: %d, %s\n", SECLOG, __func__, data->cmd_state, buff);
++
++	return snprintf(buf, SEC_CMD_BUF_SIZE, "%s\n", buff);
++}
++
++static ssize_t sec_cmd_show_status_all(struct device *dev,
++				 struct device_attribute *devattr, char *buf)
++{
++	struct sec_cmd_data *data = dev_get_drvdata(dev);
++	char buff[16] = { 0 };
++
++	if (!data) {
++		pr_err("%s %s: No platform data found\n", SECLOG, __func__);
++		return -EINVAL;
++	}
++
++	if (data->cmd_all_factory_state == SEC_CMD_STATUS_WAITING)
++		snprintf(buff, sizeof(buff), "WAITING");
++
++	else if (data->cmd_all_factory_state == SEC_CMD_STATUS_RUNNING)
++		snprintf(buff, sizeof(buff), "RUNNING");
++
++	else if (data->cmd_all_factory_state == SEC_CMD_STATUS_OK)
++		snprintf(buff, sizeof(buff), "OK");
++
++	else if (data->cmd_all_factory_state == SEC_CMD_STATUS_FAIL)
++		snprintf(buff, sizeof(buff), "FAIL");
++
++	else if (data->cmd_all_factory_state == SEC_CMD_STATUS_NOT_APPLICABLE)
++		snprintf(buff, sizeof(buff), "NOT_APPLICABLE");
++
++	pr_debug("%s %s: %d, %s\n", SECLOG, __func__, data->cmd_all_factory_state, buff);
++
++	return snprintf(buf, SEC_CMD_BUF_SIZE, "%s\n", buff);
++}
++
++static ssize_t sec_cmd_show_result(struct device *dev,
++				 struct device_attribute *devattr, char *buf)
++{
++	struct sec_cmd_data *data = dev_get_drvdata(dev);
++	int size;
++
++	if (!data) {
++		pr_err("%s %s: No platform data found\n", SECLOG, __func__);
++		return -EINVAL;
++	}
++
++	size = snprintf(buf, SEC_CMD_RESULT_STR_LEN, "%s\n", data->cmd_result 
++								+ ((SEC_CMD_RESULT_STR_LEN - 1) * data->cmd_result_expand_count));
++
++	if (data->cmd_result_expand_count != data->cmd_result_expand) {
++		data->cmd_state = SEC_CMD_STATUS_EXPAND;
++		data->cmd_result_expand_count++;
++	} else 
++		data->cmd_state = SEC_CMD_STATUS_WAITING;
++
++	pr_info("%s %s: %s\n", SECLOG, __func__, buf);
++
++	sec_cmd_set_cmd_exit(data);
++
++	return size;
++}
++
++static ssize_t sec_cmd_show_result_all(struct device *dev,
++				 struct device_attribute *devattr, char *buf)
++{
++	struct sec_cmd_data *data = dev_get_drvdata(dev);
++	int size;
++
++	if (!data) {
++		pr_err("%s %s: No platform data found\n", SECLOG, __func__);
++		return -EINVAL;
++	}
++
++	data->cmd_state = SEC_CMD_STATUS_WAITING;
++	pr_info("%s %s: %d, %s\n", SECLOG, __func__, data->item_count, data->cmd_result_all);
++	size = snprintf(buf, SEC_CMD_RESULT_STR_LEN, "%d%s\n", data->item_count, data->cmd_result_all);
++
++	sec_cmd_set_cmd_exit(data);
++
++	data->item_count = 0;
++	memset(data->cmd_result_all, 0x00, SEC_CMD_RESULT_STR_LEN);
++
++	return size;
++}
++
++static ssize_t sec_cmd_list_show(struct device *dev,
++		struct device_attribute *attr, char *buf)
++{
++	struct sec_cmd_data *data = dev_get_drvdata(dev);
++	struct sec_cmd *sec_cmd_ptr = NULL;
++	char buffer[data->cmd_buffer_size + 30];
++	char buffer_name[SEC_CMD_STR_LEN];
++
++	snprintf(buffer, 30, "++factory command list++\n");
++
++	list_for_each_entry(sec_cmd_ptr, &data->cmd_list_head, list) {
++		if (strncmp(sec_cmd_ptr->cmd_name, "not_support_cmd", 15)) {
++			snprintf(buffer_name, SEC_CMD_STR_LEN, "%s\n", sec_cmd_ptr->cmd_name);
++			strncat(buffer, buffer_name, SEC_CMD_STR_LEN);
++		}
++	}
++
++	return snprintf(buf, SEC_CMD_BUF_SIZE, "%s\n", buffer);
++}
++
++static DEVICE_ATTR(cmd, 0220, NULL, sec_cmd_store);
++static DEVICE_ATTR(cmd_status, 0444, sec_cmd_show_status, NULL);
++static DEVICE_ATTR(cmd_status_all, 0444, sec_cmd_show_status_all, NULL);
++static DEVICE_ATTR(cmd_result, 0444, sec_cmd_show_result, NULL);
++static DEVICE_ATTR(cmd_result_all, 0444, sec_cmd_show_result_all, NULL);
++static DEVICE_ATTR(cmd_list, 0444, sec_cmd_list_show, NULL);
++
++static struct attribute *sec_fac_attrs[] = {
++	&dev_attr_cmd.attr,
++	&dev_attr_cmd_status.attr,
++	&dev_attr_cmd_status_all.attr,
++	&dev_attr_cmd_result.attr,
++	&dev_attr_cmd_result_all.attr,
++	&dev_attr_cmd_list.attr,
++	NULL,
++};
++
++static struct attribute_group sec_fac_attr_group = {
++	.attrs = sec_fac_attrs,
++};
++
++
++int sec_cmd_init(struct sec_cmd_data *data, struct sec_cmd *cmds,
++			int len, int devt)
++{
++	const char *dev_name;
++	int ret, i;
++
++	INIT_LIST_HEAD(&data->cmd_list_head);
++
++	data->cmd_buffer_size = 0;
++	for (i = 0; i < len; i++) {
++		list_add_tail(&cmds[i].list, &data->cmd_list_head);
++		if (cmds[i].cmd_name)
++			data->cmd_buffer_size += strlen(cmds[i].cmd_name) + 1;
++	}
++
++	mutex_init(&data->cmd_lock);
++
++	mutex_lock(&data->cmd_lock);
++	data->cmd_is_running = false;
++	mutex_unlock(&data->cmd_lock);
++
++	data->cmd_result = kzalloc(SEC_CMD_RESULT_STR_LEN_EXPAND, GFP_KERNEL);
++	if (!data->cmd_result)
++		goto err_alloc_cmd_result;
++
++#ifdef USE_SEC_CMD_QUEUE
++	if (kfifo_alloc(&data->cmd_queue,
++		SEC_CMD_MAX_QUEUE * sizeof(struct command), GFP_KERNEL)) {
++		pr_err("%s %s: failed to alloc queue for cmd\n", SECLOG, __func__);
++		goto err_alloc_queue;
++	}
++	mutex_init(&data->fifo_lock);
++
++	INIT_DELAYED_WORK(&data->cmd_work, cmd_exit_work);
++#endif
++
++	if (devt == SEC_CLASS_DEVT_TSP) {
++		dev_name = SEC_CLASS_DEV_NAME_TSP;
++
++	} else if (devt == SEC_CLASS_DEVT_TKEY) {
++		dev_name = SEC_CLASS_DEV_NAME_TKEY;
++
++	} else if (devt == SEC_CLASS_DEVT_WACOM) {
++		dev_name = SEC_CLASS_DEV_NAME_WACOM;
++
++	} else {
++		pr_err("%s %s: not defined devt=%d\n", SECLOG, __func__, devt);
++		goto err_get_dev_name;
++	}
++
++#ifdef CONFIG_DRV_SAMSUNG
++	data->fac_dev = sec_device_create(data, dev_name);
++#else
++	data->fac_dev = device_create(sec_class, NULL, devt, data, dev_name);
++#endif
++
++	if (IS_ERR(data->fac_dev)) {
++		pr_err("%s %s: failed to create device for the sysfs\n", SECLOG, __func__);
++		goto err_sysfs_device;
++	}
++
++	dev_set_drvdata(data->fac_dev, data);
++
++	ret = sysfs_create_group(&data->fac_dev->kobj, &sec_fac_attr_group);
++	if (ret < 0) {
++		pr_err("%s %s: failed to create sysfs group\n", SECLOG, __func__);
++		goto err_sysfs_group;
++	}
++
++	return 0;
++
++err_sysfs_group:
++#ifdef CONFIG_DRV_SAMSUNG
++	sec_device_destroy(data->fac_dev->devt);
++#else
++	device_destroy(sec_class, devt);
++#endif
++err_sysfs_device:
++err_get_dev_name:
++#ifdef USE_SEC_CMD_QUEUE
++	mutex_destroy(&data->fifo_lock);
++	kfifo_free(&data->cmd_queue);
++err_alloc_queue:
++#endif
++	kfree(data->cmd_result);
++err_alloc_cmd_result:
++	mutex_destroy(&data->cmd_lock);
++	list_del(&data->cmd_list_head);
++	return -ENODEV;
++}
++
++void sec_cmd_exit(struct sec_cmd_data *data, int devt)
++{
++#ifdef USE_SEC_CMD_QUEUE
++	struct command cmd = {{0}};
++	int ret;
++#endif
++
++	pr_info("%s %s", SECLOG, __func__);
++	sysfs_remove_group(&data->fac_dev->kobj, &sec_fac_attr_group);
++	dev_set_drvdata(data->fac_dev, NULL);
++#ifdef CONFIG_DRV_SAMSUNG
++	sec_device_destroy(data->fac_dev->devt);
++#else
++	device_destroy(sec_class, devt);
++#endif
++#ifdef USE_SEC_CMD_QUEUE
++	mutex_lock(&data->fifo_lock);
++	while (kfifo_len(&data->cmd_queue)) {
++		ret = kfifo_out(&data->cmd_queue, &cmd, sizeof(struct command));
++		if (!ret) {
++			pr_err("%s %s: kfifo_out failed, it seems empty, ret=%d\n", SECLOG, __func__, ret);
++		}
++		pr_info("%s %s: remove pending commands: %s", SECLOG, __func__, cmd.cmd);
++	}
++	mutex_unlock(&data->fifo_lock);
++	mutex_destroy(&data->fifo_lock);
++	kfifo_free(&data->cmd_queue);
++
++	cancel_delayed_work_sync(&data->cmd_work);
++	flush_delayed_work(&data->cmd_work);
++#endif
++	kfree(data->cmd_result);
++	mutex_destroy(&data->cmd_lock);
++	list_del(&data->cmd_list_head);
++}
++
++void sec_cmd_send_event_to_user(struct sec_cmd_data *data, char *test, char *result)
++{
++	char *event[5];
++	char timestamp[32];
++	char feature[32];
++	char stest[32];
++	char sresult[32];
++	ktime_t calltime;
++	u64 realtime;
++	int curr_time;
++	char *eol = "\0";
++
++	calltime = ktime_get();
++	realtime = ktime_to_ns(calltime);
++	do_div(realtime, NSEC_PER_USEC);
++	curr_time = realtime / USEC_PER_MSEC;
++
++	snprintf(timestamp, 32, "TIMESTAMP=%d", curr_time);
++	strncat(timestamp, eol, 1);
++	snprintf(feature, 32, "FEATURE=TSP");
++	strncat(feature, eol, 1);
++	if (!test) {
++		snprintf(stest, 32, "TEST=NULL");
++	} else {
++		snprintf(stest, 32, "%s", test);
++	}
++	strncat(stest, eol, 1);
++
++	if (!result) {
++		snprintf(sresult, 32, "RESULT=NULL");
++	} else {
++		snprintf(sresult, 32, "%s", result);
++	}
++	strncat(sresult, eol, 1);
++
++	pr_info("%s %s: time:%s, feature:%s, test:%s, result:%s\n",
++			SECLOG, __func__, timestamp, feature, stest, sresult);
++
++	event[0] = timestamp;
++	event[1] = feature;
++	event[2] = stest;
++	event[3] = sresult;
++	event[4] = NULL;
++
++	kobject_uevent_env(&data->fac_dev->kobj, KOBJ_CHANGE, event);
++}
++
++MODULE_DESCRIPTION("Samsung factory command");
++MODULE_LICENSE("GPL");
++
++
+diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
+index a0ba5afe9..05690e12a 100644
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -78,3 +78,4 @@ obj-y           += grdm/
+ endif
+ # TabA7 Lite code for SR-AX3565-01-320 by zhengxu at 20220307 end
+ # TabA7 Lite code for OT8S-7 by chengerui at 20220302 end
++obj-y				+= a12_compat.o
+diff --git a/drivers/misc/a12_compat.c b/drivers/misc/a12_compat.c
+new file mode 100644
+index 000000000..1abd4230a
+--- /dev/null
++++ b/drivers/misc/a12_compat.c
+@@ -0,0 +1,31 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Galaxy A12 (SM-A125M): stand-ins for hooks that the shared MT6765 display
++ * and USB code of this tree calls without a guard. On the Galaxy A03s
++ * (hs03s) the Huaqin touch and boot-mode modules provide them; the A12 has
++ * neither, so give weak defaults.
++ */
++#include <linux/compiler.h>
++#include <mt-plat/mtk_boot_common.h>
++
++/* No MTK tpd smart wakeup: the A12 touch drivers handle their own LP mode. */
++int __weak mtk_tpd_smart_wakeup_support(void)
++{
++	return 0;
++}
++
++int __weak tpd_driver_esd_suspend(void)
++{
++	return 0;
++}
++
++int __weak tpd_driver_esd_resume(void)
++{
++	return 0;
++}
++
++/* The Huaqin helper returns the MTK boot mode. */
++int __weak hq_get_boot_mode(void)
++{
++	return get_boot_mode();
++}
+diff --git a/drivers/spu_verify/Kconfig b/drivers/spu_verify/Kconfig
+new file mode 100644
+index 000000000..559df8d72
+--- /dev/null
++++ b/drivers/spu_verify/Kconfig
+@@ -0,0 +1,8 @@
++config SPU_VERIFY
++	bool "SPU Sign Verify Driver"
++	default n
++	help
++	  This option enables SPU sign verify driver.
++	  When SPU fireware update, image signature verify.
++	  Each firmware is checked by calling a function before updating.
++	  If disable config, maybe Signature checking cause problems.
+diff --git a/drivers/spu_verify/Makefile b/drivers/spu_verify/Makefile
+new file mode 100644
+index 000000000..6ee05f47e
+--- /dev/null
++++ b/drivers/spu_verify/Makefile
+@@ -0,0 +1 @@
++obj-y += spu-sign-verify.o
+diff --git a/drivers/spu_verify/spu-sign-verify.c b/drivers/spu_verify/spu-sign-verify.c
+new file mode 100644
+index 000000000..3ba71714a
+--- /dev/null
++++ b/drivers/spu_verify/spu-sign-verify.c
+@@ -0,0 +1,193 @@
++/*
++ * spu-sign-verify.c - When SPU fireware update, image signature verify.
++ *
++ * Author: JJungs-lee <jhs2.lee@samsung.com>
++ *
++ */
++#define pr_fmt(fmt) "spu_verify: " fmt
++
++#include <linux/kernel.h>
++#include <linux/init.h>
++#include <linux/string.h>
++#include <linux/export.h>
++#include <linux/module.h>
++#include <linux/printk.h>
++#include <linux/types.h>
++#include <linux/slab.h>
++#include <linux/ctype.h>
++#include <linux/fcntl.h>
++#include <linux/syscalls.h>
++#include <linux/file.h>
++#include <linux/uaccess.h>
++#include <crypto/public_key.h>
++#include <crypto/hash.h>
++
++#include <linux/spu-verify.h>
++#include "spu-sign-verify.h"
++
++#define FW_DIGEST_MISMATCH 999
++
++const char *spu_tag_name[] = { TSP_TAG, MFC_TAG, WACOM_TAG, PDIC_TAG, SENSORHUB_TAG };
++
++static int calc_digest_from_image(const u8* data, const long size, u8 *digest) {
++	int ret = 0;
++	struct crypto_shash *tfm = NULL;
++	struct shash_desc* desc = NULL;
++	const char* alg_name = "sha256";
++
++	if (!data || !digest || size < 0) {
++		pr_err("--> %s) invalid parameter\n", __func__);
++		return -EINVAL;
++	}
++
++	tfm = crypto_alloc_shash(alg_name, CRYPTO_ALG_TYPE_SHASH, 0);
++	if (IS_ERR(tfm)) {
++		pr_err("--> %s) can't alloc tfm\n", __func__);
++		return PTR_ERR(tfm);
++	}
++
++	desc = kzalloc(sizeof(struct shash_desc) + crypto_shash_descsize(tfm), GFP_KERNEL);
++	if (!desc) {
++		pr_err("--> %s) can't alloc desc\n", __func__);
++		ret = PTR_ERR(desc);
++		goto fail_desc;
++	}
++
++	desc->tfm = tfm;
++	desc->flags = 0x0;
++
++	ret = crypto_shash_init(desc);
++	if(ret < 0) {
++		pr_err("--> %s) crypto_shash_init() failed\n", __func__);
++		goto out;
++	}
++
++	ret = crypto_shash_update(desc, data, size);
++	if(ret < 0) {
++		pr_err("--> %s) crypto_shash_update() failed\n", __func__);
++		goto out;
++	}
++
++	ret = crypto_shash_final(desc, digest);
++	if(ret < 0) {
++		pr_err("--> %s) crypto_shash_final() failed\n", __func__);
++	}
++
++out:
++	if(desc)
++		kfree(desc);
++fail_desc:
++	crypto_free_shash(tfm);
++
++	return ret;
++}
++
++long spu_firmware_signature_verify(const char* fw_name, const u8* fw_data, const long fw_size) {
++	int i = 0;
++	int ret = 0;
++	long fw_offset = fw_size;
++	long TAG_LEN = 0;
++	struct public_key* rsa_pub_key = NULL;
++	struct public_key_signature* sig = NULL;
++
++	u8 *signature = NULL;
++	u8 read_digest[DIGEST_LEN] = { 0x00, };
++	u8 calc_digest[DIGEST_LEN] = { 0x00, };
++
++	if(!fw_name || !fw_data || fw_size < 0) {
++		pr_info("invalid parameter...\n");
++		return -EINVAL;
++	}
++
++	pr_info("%s requested for signature verify\n", fw_name);
++
++	for(i = 0; i < ARRAY_SIZE(spu_tag_name); ++i) {
++		TAG_LEN = strlen(spu_tag_name[i]);
++		if(strncmp(fw_name, spu_tag_name[i], TAG_LEN) == 0) {
++			ret = 1;
++			break;
++		}
++	}
++
++	if(!ret) {
++		pr_info("This firmware don't support...\n");
++		return -1;
++	}
++
++	signature = kzalloc(SIGN_LEN, GFP_KERNEL);
++	if (!signature) {
++		pr_err("signature kmalloc ERROR\n");
++		return -ENOMEM;
++	}
++
++	fw_offset -= SIGN_LEN;
++	memcpy(signature, fw_data + fw_offset, SIGN_LEN);
++
++	fw_offset -= DIGEST_LEN;
++	memcpy(read_digest, fw_data + fw_offset, DIGEST_LEN);
++
++	fw_offset -= TAG_LEN;
++	if(TAG_LEN <= 0 || strncmp(fw_name, fw_data + fw_offset, TAG_LEN) != 0) {
++		pr_info("Firmware mismatch...\n");
++		ret = -FW_DIGEST_MISMATCH;
++		goto fail_mismatch;
++	}
++
++	fw_offset += TAG_LEN;
++	ret = calc_digest_from_image(fw_data, fw_offset, calc_digest);
++	if(ret < 0) {
++		pr_err("calc_digest_from_image ERROR\n");
++		goto fail_mismatch;
++	}
++
++	if(memcmp(read_digest, calc_digest, DIGEST_LEN) !=0) {
++		pr_err("digset matching FAILED...\n");
++		ret = -FW_DIGEST_MISMATCH;
++		goto fail_mismatch;
++	}
++
++	rsa_pub_key = kzalloc(sizeof(struct public_key), GFP_KERNEL);
++	if (!rsa_pub_key) {
++		pr_err("rsa_pub_key kmalloc ERROR\n");
++		ret = -ENOMEM;
++		goto fail_mismatch;
++	}
++
++	sig = kzalloc(sizeof(struct public_key_signature), GFP_KERNEL);
++	if (!sig) {
++		pr_err("sig kmalloc ERROR\n");
++		ret = -ENOMEM;
++		goto fail_sig;
++	}
++
++	rsa_pub_key->key = (void*)PublicKey;
++	rsa_pub_key->keylen = (u32)(sizeof(PublicKey));
++	rsa_pub_key->id_type = "X509";
++	rsa_pub_key->pkey_algo = "rsa";
++
++	sig->s = signature;
++	sig->s_size = (u32)SIGN_LEN;
++	sig->digest = calc_digest;
++	sig->digest_size = (u8)DIGEST_LEN;
++	sig->pkey_algo = "rsa";
++	sig->hash_algo = "sha256";
++
++	ret = public_key_verify_signature(rsa_pub_key, sig);
++	if (ret) {
++		pr_info("verifying ERROR(%d)\n", ret);
++	} else {
++		pr_info("verified successfully!!!\n");
++		ret = fw_offset - TAG_LEN;
++	}
++
++	if (sig)
++		kfree(sig);
++fail_sig:
++	if (rsa_pub_key)
++		kfree(rsa_pub_key);
++fail_mismatch:
++	if (signature)
++		kfree(signature);
++
++	return ret;
++}
+diff --git a/drivers/spu_verify/spu-sign-verify.h b/drivers/spu_verify/spu-sign-verify.h
+new file mode 100644
+index 000000000..db90731cb
+--- /dev/null
++++ b/drivers/spu_verify/spu-sign-verify.h
+@@ -0,0 +1,78 @@
++/*
++ * spu-sign-verify.h
++ *
++ * Author: JJungs-lee <jhs2.lee@samsung.com>
++ *
++ */
++#ifndef _SPU_SIGN_VERIFY_H_
++#define _SPU_SIGN_VERIFY_H_
++
++const u8 PublicKey[] = {
++	0x30, 0x82, 0x02, 0x0a, 0x02, 0x82, 0x02, 0x01,
++	0x00, 0xc6, 0xe9, 0x59, 0xe8, 0xb0, 0xda, 0x2e,
++	0x8d, 0x4a, 0xa9, 0x09, 0x64, 0x51, 0xe5, 0x4e,
++	0xb3, 0x7c, 0x18, 0x59, 0xc5, 0x6a, 0x1d, 0xce,
++	0x11, 0x98, 0xb3, 0x44, 0x5b, 0x96, 0x88, 0xf2,
++	0x27, 0x3b, 0x33, 0x55, 0x94, 0xa9, 0xdd, 0x51,
++	0x76, 0x6f, 0x9f, 0xc3, 0x3c, 0x2e, 0x86, 0x7d,
++	0x24, 0xea, 0x0c, 0x5f, 0xcd, 0x6c, 0x83, 0xa1,
++	0xca, 0x34, 0x58, 0x03, 0x7f, 0x5a, 0x84, 0x91,
++	0xc6, 0xc7, 0x1f, 0xd2, 0x8b, 0x00, 0xef, 0xe4,
++	0xd4, 0xd7, 0x19, 0x15, 0x4b, 0x29, 0x15, 0x06,
++	0x6f, 0x61, 0x8f, 0xe5, 0x27, 0xc8, 0x9d, 0x80,
++	0xba, 0x87, 0x11, 0xdd, 0xd8, 0x69, 0xee, 0x73,
++	0xb4, 0x2b, 0xb2, 0xee, 0xed, 0xcc, 0x17, 0x51,
++	0x80, 0xd3, 0xf6, 0xb8, 0x35, 0x9b, 0x1d, 0xff,
++	0xdf, 0xc1, 0xbb, 0x2b, 0x8f, 0xe8, 0x72, 0xb0,
++	0x24, 0xf0, 0x84, 0xab, 0xf3, 0x0d, 0x04, 0xb4,
++	0xc2, 0xc7, 0xbb, 0x59, 0x44, 0x1c, 0xc9, 0xef,
++	0x3d, 0x53, 0x97, 0x42, 0x11, 0xed, 0x1e, 0xbf,
++	0xed, 0x5a, 0x68, 0xa6, 0x2c, 0xce, 0xc0, 0xcf,
++	0x82, 0x16, 0xb4, 0xc3, 0x8b, 0xdb, 0xb0, 0x7d,
++	0xe2, 0x7b, 0x10, 0x59, 0x3d, 0x6a, 0x76, 0x73,
++	0x95, 0x84, 0xef, 0x34, 0xd7, 0xfc, 0xc1, 0x28,
++	0xf1, 0xfc, 0xd3, 0x89, 0x06, 0xca, 0xa0, 0x60,
++	0x6b, 0xd4, 0xba, 0x3b, 0xa6, 0xcf, 0x3d, 0xba,
++	0x9d, 0xeb, 0xec, 0x4d, 0x99, 0x4a, 0x17, 0x21,
++	0x62, 0x61, 0x3b, 0x28, 0x1a, 0xdf, 0x99, 0xe8,
++	0x23, 0x63, 0x26, 0xea, 0xb3, 0x58, 0x7a, 0x0e,
++	0xbe, 0x37, 0xe8, 0x8c, 0x81, 0xf9, 0x84, 0x68,
++	0x0c, 0x5f, 0x6c, 0xa6, 0xa8, 0xc7, 0x14, 0x09,
++	0x90, 0x71, 0x5d, 0x7a, 0x1c, 0x40, 0x4e, 0x11,
++	0x3c, 0xa2, 0x04, 0x0c, 0xd2, 0xd1, 0x02, 0x54,
++	0x5b, 0x51, 0xcf, 0xbf, 0xc8, 0x1b, 0x34, 0xf7,
++	0x8b, 0x12, 0x1f, 0xe2, 0x54, 0x2d, 0xac, 0xad,
++	0x2f, 0x75, 0x63, 0xef, 0xd6, 0x67, 0x1a, 0xdd,
++	0x5c, 0xf5, 0x62, 0x97, 0x59, 0x76, 0x84, 0x30,
++	0x9a, 0x59, 0xd7, 0x7e, 0x14, 0x02, 0xa8, 0xdf,
++	0x29, 0x0d, 0x11, 0x04, 0x70, 0x7f, 0x97, 0xcc,
++	0x6d, 0x27, 0x03, 0xfc, 0x61, 0x03, 0x1d, 0x2b,
++	0x7c, 0x65, 0x87, 0xfa, 0x0c, 0x0c, 0x75, 0xc6,
++	0x4c, 0x4d, 0xe0, 0x14, 0x3a, 0x31, 0x14, 0xa1,
++	0xde, 0x2e, 0xb0, 0xbf, 0xce, 0x9e, 0x32, 0x8d,
++	0x89, 0x43, 0x0c, 0x02, 0xda, 0xd0, 0xe8, 0x5b,
++	0xd7, 0x3a, 0x5f, 0x2c, 0x9d, 0x63, 0x69, 0x26,
++	0x43, 0xe4, 0x64, 0x0f, 0xe4, 0x75, 0x45, 0x2c,
++	0x51, 0x9e, 0x52, 0x97, 0xa8, 0x99, 0x1b, 0x58,
++	0xc1, 0x1b, 0x3a, 0xfd, 0x13, 0xec, 0x92, 0xbc,
++	0x4d, 0xdc, 0x9e, 0x31, 0x5d, 0xb2, 0x17, 0x5e,
++	0x7e, 0x25, 0x98, 0xac, 0x9f, 0x38, 0xcb, 0x2a,
++	0xca, 0x6b, 0xbf, 0xba, 0x32, 0xf0, 0xab, 0xac,
++	0x69, 0x49, 0x06, 0xb2, 0x87, 0xcc, 0x60, 0xb3,
++	0x75, 0xaf, 0xd4, 0xd1, 0xec, 0xa1, 0x75, 0x31,
++	0x4c, 0x82, 0x31, 0x6d, 0xcd, 0xc8, 0xf6, 0xce,
++	0xbd, 0x5d, 0x52, 0xd8, 0xac, 0xe2, 0x9b, 0x62,
++	0x66, 0x70, 0x06, 0x7e, 0x88, 0xde, 0x57, 0x25,
++	0xb2, 0x25, 0x13, 0x85, 0x50, 0x1b, 0xfa, 0x95,
++	0x61, 0xd9, 0xb8, 0xcf, 0x79, 0x2b, 0x0a, 0xe2,
++	0x9f, 0xf1, 0x5e, 0xff, 0xfc, 0x19, 0x17, 0x83,
++	0x66, 0x93, 0xc5, 0x03, 0xd2, 0x0e, 0x27, 0x84,
++	0xdb, 0xaa, 0xdc, 0xcc, 0xda, 0x57, 0x4f, 0x6e,
++	0xf5, 0x45, 0xc0, 0xb2, 0xa8, 0x01, 0x31, 0xc4,
++	0xab, 0x74, 0xaf, 0xb0, 0xa1, 0x27, 0x42, 0xe7,
++	0x2c, 0x3e, 0x36, 0xd8, 0xcc, 0xf8, 0x05, 0xfc,
++	0x66, 0x77, 0x1c, 0x15, 0xbd, 0x92, 0x12, 0x33,
++	0xd9, 0xc0, 0x0a, 0xf3, 0xca, 0x5c, 0x6f, 0xde,
++	0x69, 0x02, 0x03, 0x01, 0x00, 0x01
++};
++#endif //end _SPU_SIGN_VERIFY_H_
+-- 
+2.43.0
+

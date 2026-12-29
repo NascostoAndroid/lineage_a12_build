@@ -1,0 +1,27 @@
+From 1d82f4bc379f5cc79fb880f3bfaa858d87548f0f Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sun, 22 Nov 2026 05:57:47 -0300
+Subject: [PATCH] mt6765-common: Let devices set ro.sf.lcd_density
+
+The common value (213) is the Tab A7 Lite density and collides with
+TARGET_SCREEN_DENSITY of phones such as the Galaxy A12 (300), which
+makes the vendor build.prop fail with duplicate sysprop assignments.
+---
+ vendor.prop | 1 -
+ 1 file changed, 1 deletion(-)
+
+diff --git a/vendor.prop b/vendor.prop
+index 000b7f2..c6ac586 100644
+--- a/vendor.prop
++++ b/vendor.prop
+@@ -86,7 +86,6 @@ debug.sf.recomputecrop=0
+ ro.hardware.egl=mtk
+ ro.hardware.hwcomposer=mtk_common
+ ro.opengles.version=196610
+-ro.sf.lcd_density=213
+ ro.surface_flinger.enable_frame_rate_override=false
+ ro.surface_flinger.force_hwc_copy_for_virtual_displays=true
+ ro.surface_flinger.has_HDR_display=false
+-- 
+2.43.0
+

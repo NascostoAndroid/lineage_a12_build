@@ -1,0 +1,40 @@
+From db100b2f6ac8ac04d63b3f434a432332512696a6 Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sun, 20 Dec 2026 13:25:44 -0300
+Subject: [PATCH 36/40] smcdsd: hold the panel regulators left on by LK
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+With the gtа7lite display driver nobody powers the panel on at boot, so
+vcamio, gpio_lcd_rst and gpio_lcd_bl_en stay unreferenced and
+regulator_late_cleanup turns them off about 30 s after boot (black
+screen). Take the references with the panel_not_connected list of the
+stock dtbo, which enables exactly these three.
+---
+ drivers/misc/mediatek/lcm/smcdsd_panel/smcdsd_panel.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/drivers/misc/mediatek/lcm/smcdsd_panel/smcdsd_panel.c b/drivers/misc/mediatek/lcm/smcdsd_panel/smcdsd_panel.c
+index 8b3e08320..788422407 100644
+--- a/drivers/misc/mediatek/lcm/smcdsd_panel/smcdsd_panel.c
++++ b/drivers/misc/mediatek/lcm/smcdsd_panel/smcdsd_panel.c
+@@ -281,6 +281,15 @@ static int __init smcdsd_late_initcall(void)
+ 
+ 	run_list(&plcd->pdev->dev, "panel_regulator_init");
+ 
++	/*
++	 * A12 no kernel nhansp: o display do Tab nao liga o painel no boot (o LK ja deixou ligado),
++	 * entao ninguem segura vcamio, gpio_lcd_rst e gpio_lcd_bl_en e o regulator core os desliga
++	 * ~30 s depois (tela preta). Toma essas referencias com a lista do dtbo de fabrica que liga
++	 * exatamente esses tres, deixando o liga/desliga do painel balanceado.
++	 */
++	if (islcmconnected)
++		run_list(&plcd->pdev->dev, "panel_not_connected");
++
+ 	return 0;
+ }
+ late_initcall(smcdsd_late_initcall);
+-- 
+2.43.0
+

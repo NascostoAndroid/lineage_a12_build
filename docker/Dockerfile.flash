@@ -1,0 +1,9 @@
+# Ferramentas para gravar o aparelho pelo Linux (substitui o Odin do Windows): Heimdall e adb.
+# Build: docker build -f docker/Dockerfile.flash -t a12-flash docker
+# Uso:   scripts/flash-container.sh heimdall detect
+FROM ubuntu:24.04
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends heimdall-flash adb fastboot \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /work/flash
+CMD ["bash"]

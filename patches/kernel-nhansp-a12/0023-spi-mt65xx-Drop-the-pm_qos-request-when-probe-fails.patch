@@ -1,0 +1,30 @@
+From 6b9e51413703422c536c36449ad0f149c6af5790 Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sat, 19 Dec 2026 19:50:40 -0300
+Subject: [PATCH 23/40] spi: mt65xx: Drop the pm_qos request when probe fails
+
+The request is added before the resource lookups, and every error path
+frees mdata through spi_master_put() while the request is still on the
+PM_QOS_CPU_DMA_LATENCY list. The next pm_qos_add_request() then walks
+freed memory: on the Galaxy A12, 11014000.spi fails with -EINVAL and the
+boot oopses in mcdi_governor_init().
+---
+ drivers/spi/spi-mt65xx.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/drivers/spi/spi-mt65xx.c b/drivers/spi/spi-mt65xx.c
+index b1902b8d1..9337960fa 100644
+--- a/drivers/spi/spi-mt65xx.c
++++ b/drivers/spi/spi-mt65xx.c
+@@ -1045,6 +1045,8 @@ static int mtk_spi_probe(struct platform_device *pdev)
+ err_disable_runtime_pm:
+ 	pm_runtime_disable(&pdev->dev);
+ err_put_master:
++	if (pm_qos_request_active(&mdata->spi_qos_request))
++		pm_qos_remove_request(&mdata->spi_qos_request);
+ 	spi_master_put(master);
+ 
+ 	return ret;
+-- 
+2.43.0
+

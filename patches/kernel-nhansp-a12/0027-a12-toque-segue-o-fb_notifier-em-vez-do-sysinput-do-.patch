@@ -1,0 +1,39 @@
+From cca05752d781b0b5fc61fdc7768bb2cab960b6ef Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sun, 20 Dec 2026 10:01:47 -0300
+Subject: [PATCH 27/40] a12: toque segue o fb_notifier em vez do sysinput do
+ One UI
+
+Com enable_sysinput_enabled o driver so suspende e retoma quando o One UI
+escreve em /sys/class/sec/tsp/enabled. No LineageOS ninguem escreve: ao
+apagar a tela o painel corta a energia do NT36525 e ele nunca recarrega o
+firmware, e o toque para de funcionar.
+---
+ arch/arm64/boot/dts/samsung/a12/mt6765_input_a12_common.dtsi | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/samsung/a12/mt6765_input_a12_common.dtsi b/arch/arm64/boot/dts/samsung/a12/mt6765_input_a12_common.dtsi
+index b8174e858..1f16b0854 100644
+--- a/arch/arm64/boot/dts/samsung/a12/mt6765_input_a12_common.dtsi
++++ b/arch/arm64/boot/dts/samsung/a12/mt6765_input_a12_common.dtsi
+@@ -159,7 +159,7 @@
+ 		iliteck,ubl-byte-delay-us = <20>;
+ 		iliteck,area-size = <48 81 30>;
+ 		iliteck,enable_settings_aot;
+-		iliteck,enable_sysinput_enabled;
++		/* iliteck,enable_sysinput_enabled: so o One UI escreve em /sys/class/sec/tsp/enabled; sem isso o driver usa o fb_notifier */
+ 		iliteck,support_ear_detect_mode;
+ 		iliteck,prox_lp_scan_enabled;
+ 		iliteck,fw_name = "tsp_ilitek/ili9881x_a12.hex";
+@@ -181,7 +181,7 @@
+ 		novatek,enable_settings_aot;
+ 		novatek,support_ear_detect_mode;
+ 		novatek,prox_lp_scan_enabled;
+-		novatek,enable_sysinput_enabled;
++		/* novatek,enable_sysinput_enabled: so o One UI escreve em /sys/class/sec/tsp/enabled; sem isso o driver usa o fb_notifier */
+ 		novatek,lcdid1-gpio = <&pio 170 0x0>;
+ 		novatek,lcdid2-gpio = <&pio 171 0x0>;
+ 		novatek,lcdid = <1 2>;	// CSOT, DTC
+-- 
+2.43.0
+

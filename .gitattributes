@@ -1,0 +1,14 @@
+* text=auto eol=lf
+*.sh text eol=lf
+*.mk text eol=lf
+*.py text eol=lf
+*.tsv text eol=lf
+*.xml text eol=lf
+Dockerfile text eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.png binary
+*.jpg binary
+*.img binary
+# Patches de fontes de terceiros: preservar fins de linha (alguns arquivos da Samsung usam CRLF)
+patches/** -text

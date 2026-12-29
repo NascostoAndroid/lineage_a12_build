@@ -1,0 +1,53 @@
+# Clones de terceiros e arvores de build (registrados em manifests/sources.lock.md)
+/sources/
+/lineage/
+/out/
+.repo/
+
+# Firmware, blobs proprietarios e dumps do aparelho (podem conter dados pessoais)
+firmware/
+proprietary-blobs/
+device-info/
+*.img
+*.tar
+*.tar.md5
+*.lz4
+*.zip
+*.7z
+*.bin
+*.mbn
+*.pit
+*.vhdx
+*.wsl
+
+# Binarios e artefatos de kernel (sempre recompilaveis)
+*.o
+*.ko
+*.a
+*.dtb
+*.dtbo
+Image
+Image.gz*
+vmlinux*
+System.map
+
+# Ferramentas baixadas (versoes registradas em tools/README.md)
+tools/*
+!tools/README.md
+
+# Cache, logs e temporarios
+ccache/
+*.log
+*.tmp
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+__pycache__/
+# Local handoff and migration notes contain machine-specific paths.
+documentation/porting-notes/handoff-camera-codex.md
+documentation/porting-notes/migracao-zorin.md
+documentation/porting-notes/fase-14-camera-doadores-a52-a33.md
+scripts/transfer/

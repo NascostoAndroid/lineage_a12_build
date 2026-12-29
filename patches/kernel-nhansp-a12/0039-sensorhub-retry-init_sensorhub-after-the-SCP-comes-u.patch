@@ -1,0 +1,53 @@
+From 77eeb663c0668c9cce272dce500da5e74b23d78a Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sun, 20 Dec 2026 15:46:12 -0300
+Subject: [PATCH 39/40] sensorhub: retry init_sensorhub after the SCP comes up
+
+The first command after scp_A_set_ready() sometimes times out
+(get_shub_system_info_from_hub fail -5) and the refresh gave up, leaving
+the phone without sensors until the next boot.
+---
+ drivers/sensorhub/sensorhub/shub_device.c | 20 ++++++++++++++++++--
+ 1 file changed, 18 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/sensorhub/sensorhub/shub_device.c b/drivers/sensorhub/sensorhub/shub_device.c
+index 0c1ff1eba..ae4d1c1f5 100644
+--- a/drivers/sensorhub/sensorhub/shub_device.c
++++ b/drivers/sensorhub/sensorhub/shub_device.c
+@@ -14,6 +14,7 @@
+  */
+ 
+ #ifndef CONFIG_SHUB_MODULE
++#include <linux/delay.h>
+ #include <linux/module.h>
+ #endif
+ 
+@@ -201,8 +202,23 @@ static void refresh_task(struct work_struct *work)
+ 	if (sensorhub_refresh_func() < 0)
+ 		goto exit;
+ 
+-	if (init_sensorhub() < 0)
+-		goto exit;
++	/*
++	 * A12 no kernel nhansp: logo apos o SCP ficar pronto o primeiro comando as vezes expira
++	 * (get_shub_system_info_from_hub fail -5) e o driver desistia, sem sensores ate o proximo
++	 * boot. Tenta de novo algumas vezes.
++	 */
++	{
++		int try;
++
++		for (try = 0; try < 5; try++) {
++			if (init_sensorhub() >= 0)
++				break;
++			shub_errf("init_sensorhub failed, retry %d", try + 1);
++			msleep(1000);
++		}
++		if (try == 5)
++			goto exit;
++	}
+ 
+ 	if (init_shub_firmware() < 0)
+ 		goto exit;
+-- 
+2.43.0
+

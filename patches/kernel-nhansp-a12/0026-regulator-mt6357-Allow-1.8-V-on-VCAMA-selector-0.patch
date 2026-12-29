@@ -1,0 +1,38 @@
+From 38088994413031606792726685750206ac02956f Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sun, 20 Dec 2026 08:45:04 -0300
+Subject: [PATCH 26/40] regulator: mt6357: Allow 1.8 V on VCAMA (selector 0)
+
+The Galaxy A12 powers its NFC from VCAMA at 1.8 V, as allowed by the
+stock SM-A125M kernel. Without this entry the constraint fails, the
+whole mt6357-regulator probe fails, and every consumer (eMMC included)
+waits forever: first stage init timed out looking for partitions.
+---
+ drivers/regulator/mt6357-regulator.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/regulator/mt6357-regulator.c b/drivers/regulator/mt6357-regulator.c
+index 5c8cf87b4..92b08fa9e 100644
+--- a/drivers/regulator/mt6357-regulator.c
++++ b/drivers/regulator/mt6357-regulator.c
+@@ -241,7 +241,7 @@ static const u32 vcn33_wifi_voltages[] = {
+ };
+ 
+ static const u32 vcama_voltages[] = {
+-	2500000, 2800000,
++	1800000, 2500000, 2800000,
+ };
+ 
+ static const u32 vcamd_voltages[] = {
+@@ -297,7 +297,7 @@ static const u32 vcn33_wifi_idx[] = {
+ };
+ 
+ static const u32 vcama_idx[] = {
+-	7, 10,
++	0, 7, 10,
+ };
+ 
+ static const u32 vcamd_idx[] = {
+-- 
+2.43.0
+

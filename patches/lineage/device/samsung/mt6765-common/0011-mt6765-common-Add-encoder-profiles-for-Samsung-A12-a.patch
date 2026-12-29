@@ -1,0 +1,29 @@
+From 8f99f2b1414c0031e76bba9ebf8495762a27a595 Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Mon, 21 Dec 2026 01:29:26 +0000
+Subject: [PATCH] mt6765-common: Add encoder profiles for Samsung A12 auxiliary
+ IDs
+
+Publish validated recording modes under Camera2 IDs 23, 50, 52 and 54. Mono/depth and macro advertise 1440x1080 as high and keep standard HD profiles, without the unsupported 1920x1080 profile. API1 macro index 4 follows the same limits.
+
+Co-Authored-By: GPT-6 Codex <noreply@openai.com>
+---
+ mt6765.mk | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/mt6765.mk b/mt6765.mk
+index cc770a8..3ec06a2 100644
+--- a/mt6765.mk
++++ b/mt6765.mk
+@@ -199,7 +199,7 @@ PRODUCT_PACKAGES += \
+ PRODUCT_COPY_FILES += \
+     $(LOCAL_PATH)/media/media_codecs_c2.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_c2.xml \
+     $(LOCAL_PATH)/media/media_codecs_performance.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_performance.xml \
+-    $(LOCAL_PATH)/media/media_profiles_V1_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_profiles_V1_0.xml \
++    $(if $(filter lineage_a12,$(TARGET_PRODUCT)),device/samsung/a12/media/media_profiles_V1_0.xml,$(LOCAL_PATH)/media/media_profiles_V1_0.xml):$(TARGET_COPY_OUT_VENDOR)/etc/media_profiles_V1_0.xml \
+     frameworks/av/media/libstagefright/data/media_codecs_google_c2.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_google_c2.xml \
+     frameworks/av/media/libstagefright/data/media_codecs_google_c2_audio.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_google_c2_audio.xml \
+     frameworks/av/media/libstagefright/data/media_codecs_google_c2_video.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_google_c2_video.xml
+-- 
+2.43.0
+

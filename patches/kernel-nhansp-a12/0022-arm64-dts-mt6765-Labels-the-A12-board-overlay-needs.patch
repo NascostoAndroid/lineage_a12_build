@@ -1,0 +1,39 @@
+From 4a9805980d8e66c97a86f0a5696fa929ceb10a7f Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sat, 19 Dec 2026 19:29:54 -0300
+Subject: [PATCH 22/40] arm64: dts: mt6765: Labels the A12 board overlay needs
+
+Label fhctl and add the goodix_fp fingerprint stub that the SM-A125M
+overlays fill in, as in the stock A12 mt6765.dts.
+---
+ arch/arm64/boot/dts/mediatek/mt6765.dts | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6765.dts b/arch/arm64/boot/dts/mediatek/mt6765.dts
+index 0c4c1f13a..9ae74f6ec 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6765.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6765.dts
+@@ -895,7 +895,7 @@ firmware_class.path=/vendor/firmware kpti=off";
+ 		#clock-cells = <1>;
+ 	};
+ 
+-	fhctl@1000ce00 {
++	fhctl: fhctl@1000ce00 {
+ 		compatible = "mediatek,mt6765-fhctl";
+ 		reg = <0 0x1000ce00 0 0x100>;
+ 		mediatek,apmixed = <&apmixed>;
+@@ -1088,6 +1088,11 @@ firmware_class.path=/vendor/firmware kpti=off";
+     /* HS03S code added for SR-AL5625-01-158 by shibinbin at 20210425 end */
+ 
+ 
++	/* Galaxy A12: o overlay da placa completa este no (SPI, GPIOs) */
++	goodix_fp: fingerprint {
++		compatible = "mediatek,goodix-fp";
++	};
++
+ 	topmisc@10011000 {
+ 		compatible = "mediatek,topmisc";
+ 		reg = <0 0x10011000 0 0x1000>;
+-- 
+2.43.0
+

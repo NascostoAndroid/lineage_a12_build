@@ -1,0 +1,31 @@
+From 61472bc33bdfe6bda539bd2e39a282261ead3109 Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sat, 19 Dec 2026 19:15:01 -0300
+Subject: [PATCH 20/40] a12_defconfig: Drop IKHEADERS so recovery.img fits
+
+The embedded header archive is not used on device and pushed the A12
+recovery image past its 32 MiB partition.
+---
+ arch/arm64/configs/a12_defconfig | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/arm64/configs/a12_defconfig b/arch/arm64/configs/a12_defconfig
+index 1c5b4bd1d..3b9995cea 100644
+--- a/arch/arm64/configs/a12_defconfig
++++ b/arch/arm64/configs/a12_defconfig
+@@ -107,7 +107,6 @@ CONFIG_RCU_NEED_SEGCBLIST=y
+ CONFIG_BUILD_BIN2C=y
+ CONFIG_IKCONFIG=y
+ CONFIG_IKCONFIG_PROC=y
+-CONFIG_IKHEADERS=y
+ CONFIG_LOG_BUF_SHIFT=17
+ CONFIG_LOG_CPU_MAX_BUF_SHIFT=12
+ CONFIG_PRINTK_SAFE_LOG_BUF_SHIFT=13
+@@ -6031,3 +6030,4 @@ CONFIG_SPU_VERIFY=y
+ # CONFIG_MTK_ACCELHUB is not set
+ # CONFIG_MTK_MAGHUB is not set
+ CONFIG_BACKLIGHT_LCD_SUPPORT=y
++# CONFIG_IKHEADERS is not set
+-- 
+2.43.0
+

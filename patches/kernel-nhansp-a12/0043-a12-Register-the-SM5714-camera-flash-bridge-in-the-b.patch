@@ -1,0 +1,37 @@
+From d35f4dfd803ddabef65e4c2caffe33db0cfa0710 Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sun, 20 Dec 2026 23:22:49 +0000
+Subject: [PATCH] a12: Register the SM5714 camera flash bridge in the base DT
+
+The SM5714 LED driver provided torch through sysfs, but the MediaTek flashlight platform driver had no device to bind. Camera photo flash ioctls still failed with EINVAL. Add the original A125M bridge node and rear flash channel to the base DT. A live platform registration using the same stock data made the Aperture photo flash fire, confirmed by the user. No label is needed on this node; omitting it preserves all existing phandle values for the factory overlay.
+
+Co-Authored-By: GPT-6 Codex <noreply@openai.com>
+---
+ arch/arm64/boot/dts/mediatek/mt6765.dts | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6765.dts b/arch/arm64/boot/dts/mediatek/mt6765.dts
+index 66d1ee004..62c97f0e1 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6765.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6765.dts
+@@ -3436,6 +3436,17 @@ firmware_class.path=/vendor/firmware kpti=off";
+ 		compatible = "mediatek,flashlight_core";
+ 	};
+ 
++	/* Rear flash bridge used by the A12 MediaTek camera HAL. */
++	flashlights_sm5714 {
++		compatible = "mediatek,flashlights_sm5714";
++		decouple = <0>;
++		channel@1 {
++			type = <0>;
++			ct = <0>;
++			part = <0>;
++		};
++	};
++
+ 	flashlights_mt6370: flashlights_mt6370 {
+ 		compatible = "mediatek,flashlights_mt6370";
+ 		decouple = <1>;
+-- 
+2.43.0
+

@@ -1,0 +1,30 @@
+From 3d6e7e1821081860e5f67789038fe2d7a3ef7132 Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sat, 19 Dec 2026 16:02:05 -0300
+Subject: [PATCH] BACKPORT: bpf, selinux: Allow per-file labeling for bpffs
+
+Backport of upstream 4ca54d3d3022 ("bpf, selinux: Allow per-file
+labeling for bpffs", Linux 5.6), also carried by the android-4.19
+common kernel: set SE_SBGENFS for bpf so genfscon path labels apply.
+Android 15 labels /sys/fs/bpf/net_shared and other bpffs directories with
+genfscon; without this every object stays fs_bpf and system_server aborts
+in ClatCoordinator's verifyClatPerms().
+---
+ security/selinux/hooks.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/security/selinux/hooks.c b/security/selinux/hooks.c
+index a8c6a0d96..7cd1ab3ee 100644
+--- a/security/selinux/hooks.c
++++ b/security/selinux/hooks.c
+@@ -874,6 +874,7 @@ static int selinux_set_mnt_opts(struct super_block *sb,
+ // ] SEC_SELINUX_PORTING_COMMON
+ 	    !strcmp(sb->s_type->name, "sysfs") ||
+ 	    !strcmp(sb->s_type->name, "pstore") ||
++	    !strcmp(sb->s_type->name, "bpf") ||
+ 	    !strcmp(sb->s_type->name, "binder") ||
+ 	    !strcmp(sb->s_type->name, "cgroup") ||
+ 	    !strcmp(sb->s_type->name, "cgroup2"))
+-- 
+2.43.0
+

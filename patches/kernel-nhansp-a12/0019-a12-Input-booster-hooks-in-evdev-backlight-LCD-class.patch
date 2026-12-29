@@ -1,0 +1,206 @@
+From c02e8509701df901c0aba480d37b2023afe3d8de Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sat, 19 Dec 2026 19:06:40 -0300
+Subject: [PATCH 19/40] a12: Input booster hooks in evdev, backlight/LCD
+ classes, more weak hooks
+
+- evdev.c from A125MUBS6CXJ1: only adds the Samsung input booster
+  notifier (ib_notifier_*), needed by input_boost
+- BACKLIGHT_LCD_SUPPORT so the LCD and backlight classes build
+- a12_compat: hq_get_boot_mode() from androidboot.mode (get_boot_mode()
+  is not implemented anywhere), no SCP dump, empty TSP command history
+---
+ arch/arm64/configs/a12_defconfig |  2 +-
+ drivers/input/evdev.c            | 74 +++++++++++++++++++++++++++++++-
+ drivers/misc/a12_compat.c        | 34 ++++++++++++---
+ 3 files changed, 102 insertions(+), 8 deletions(-)
+
+diff --git a/arch/arm64/configs/a12_defconfig b/arch/arm64/configs/a12_defconfig
+index 4ec8f5140..1c5b4bd1d 100644
+--- a/arch/arm64/configs/a12_defconfig
++++ b/arch/arm64/configs/a12_defconfig
+@@ -3150,7 +3150,6 @@ CONFIG_FB_CFB_IMAGEBLIT=y
+ # CONFIG_FB_BROADSHEET is not set
+ # CONFIG_FB_SIMPLE is not set
+ # CONFIG_FB_SSD1307 is not set
+-# CONFIG_BACKLIGHT_LCD_SUPPORT is not set
+ CONFIG_VIDEOMODE_HELPERS=y
+ CONFIG_HDMI=y
+ # CONFIG_LOGO is not set
+@@ -6031,3 +6030,4 @@ CONFIG_SPU_VERIFY=y
+ # CONFIG_MTK_SENSOR_SUPPORT is not set
+ # CONFIG_MTK_ACCELHUB is not set
+ # CONFIG_MTK_MAGHUB is not set
++CONFIG_BACKLIGHT_LCD_SUPPORT=y
+diff --git a/drivers/input/evdev.c b/drivers/input/evdev.c
+index 8b42abece..f8384b854 100644
+--- a/drivers/input/evdev.c
++++ b/drivers/input/evdev.c
+@@ -56,6 +56,36 @@ struct evdev_client {
+ 	struct input_event buffer[];
+ };
+ 
++#if IS_ENABLED(CONFIG_SEC_INPUT_BOOSTER)
++#include <linux/notifier.h>
++#include <linux/input/input_booster.h>
++
++struct workqueue_struct *ib_unbound_highwq;
++spinlock_t ib_idx_lock;
++struct ib_event_work *ib_evt_work;
++int ib_work_cnt;
++
++static BLOCKING_NOTIFIER_HEAD(ib_notifier_list);
++
++int ib_notifier_register(struct notifier_block *nb)
++{
++	return blocking_notifier_chain_register(&ib_notifier_list, nb);
++}
++EXPORT_SYMBOL(ib_notifier_register);
++
++int ib_notifier_unregister(struct notifier_block *nb)
++{
++	return blocking_notifier_chain_unregister(&ib_notifier_list, nb);
++}
++EXPORT_SYMBOL(ib_notifier_unregister);
++
++int ib_notifier_call_chain(unsigned long val, void *v)
++{
++	return blocking_notifier_call_chain(&ib_notifier_list, val, v);
++}
++EXPORT_SYMBOL_GPL(ib_notifier_call_chain);
++#endif
++
+ static size_t evdev_get_mask_cnt(unsigned int type)
+ {
+ 	static const size_t counts[EV_CNT] = {
+@@ -217,7 +247,6 @@ static int evdev_set_clk_type(struct evdev_client *client, unsigned int clkid)
+ static void __pass_event(struct evdev_client *client,
+ 			 const struct input_event *event)
+ {
+-
+ 	client->buffer[client->head++] = *event;
+ 	client->head &= client->bufsize - 1;
+ 
+@@ -289,6 +318,18 @@ static void evdev_pass_values(struct evdev_client *client,
+ 		wake_up_interruptible(&evdev->wait);
+ }
+ 
++#if IS_ENABLED(CONFIG_SEC_INPUT_BOOSTER)
++static void evdev_ib_trigger(struct work_struct *work)
++{
++	struct ib_event_work *ib_work = container_of(work, struct ib_event_work, evdev_work);
++	struct ib_event_data ib_data;
++
++	ib_data.evt_cnt = ib_work->evt_cnt;
++	ib_data.vals = ib_work->vals;
++	ib_notifier_call_chain(IB_EVENT_TOUCH_BOOSTER, &(ib_data));
++}
++#endif
++
+ /*
+  * Pass incoming events to all connected clients.
+  */
+@@ -297,8 +338,27 @@ static void evdev_events(struct input_handle *handle,
+ {
+ 	struct evdev *evdev = handle->private;
+ 	struct evdev_client *client;
++#if IS_ENABLED(CONFIG_SEC_INPUT_BOOSTER)
++	int cur_ib_idx;
++#endif
+ 	ktime_t *ev_time = input_get_timestamp(handle->dev);
+ 
++#if IS_ENABLED(CONFIG_SEC_INPUT_BOOSTER)
++	spin_lock(&ib_idx_lock);
++	cur_ib_idx = ib_work_cnt++;
++	if (ib_work_cnt >= MAX_IB_COUNT) {
++		pr_info("[Input Booster] Ib_Work_Cnt(%d), Event_Cnt(%d)", ib_work_cnt, count);
++		ib_work_cnt = 0;
++	}
++
++	if (ib_evt_work != NULL) {
++		ib_evt_work[cur_ib_idx].evt_cnt = count;
++		memcpy(ib_evt_work[cur_ib_idx].vals, vals, sizeof(struct input_value) * count);
++		queue_work(ib_unbound_highwq, &(ib_evt_work[cur_ib_idx].evdev_work));
++	}
++	spin_unlock(&ib_idx_lock);
++#endif
++
+ 	rcu_read_lock();
+ 
+ 	client = rcu_dereference(evdev->grab);
+@@ -1438,6 +1498,18 @@ static struct input_handler evdev_handler = {
+ 
+ static int __init evdev_init(void)
+ {
++#if IS_ENABLED(CONFIG_SEC_INPUT_BOOSTER)
++	int i;
++	ib_evt_work = kmalloc(sizeof(struct ib_event_work) * MAX_IB_COUNT, GFP_KERNEL);
++	if (ib_evt_work != NULL) {
++		for (i = 0; i < MAX_IB_COUNT; i++)
++			INIT_WORK(&(ib_evt_work[i].evdev_work), evdev_ib_trigger);
++	}
++	ib_work_cnt = 0;
++	spin_lock_init(&ib_idx_lock);
++	ib_unbound_highwq =
++		alloc_ordered_workqueue("ib_unbound_highwq", WQ_HIGHPRI);
++#endif
+ 	return input_register_handler(&evdev_handler);
+ }
+ 
+diff --git a/drivers/misc/a12_compat.c b/drivers/misc/a12_compat.c
+index 198fae532..51f2c48bc 100644
+--- a/drivers/misc/a12_compat.c
++++ b/drivers/misc/a12_compat.c
+@@ -1,12 +1,15 @@
+ // SPDX-License-Identifier: GPL-2.0
+ /*
+- * Galaxy A12 (SM-A125M): stand-ins for hooks that the shared MT6765 display
+- * and USB code of this tree calls without a guard. On the Galaxy A03s
+- * (hs03s) the Huaqin touch and boot-mode modules provide them; the A12 has
+- * neither, so give weak defaults.
++ * Galaxy A12 (SM-A125M): stand-ins for hooks that code in this tree calls
++ * without a guard. On the Galaxy A03s (hs03s) the Huaqin touch and
++ * boot-mode modules provide the tpd and hq_* ones; the SCP dump and TSP
++ * command history come from Samsung parts of the stock A12 kernel that are
++ * not carried here. All are weak so a real implementation wins.
+  */
+ #include <linux/types.h>
+ #include <linux/compiler.h>
++#include <linux/string.h>
++#include <linux/init.h>
+ #include <mt-plat/mtk_boot_common.h>
+ 
+ /* No MTK tpd smart wakeup: the A12 touch drivers handle their own LP mode. */
+@@ -25,8 +28,27 @@ int __weak tpd_driver_esd_resume(void)
+ 	return 0;
+ }
+ 
+-/* The Huaqin helper returns the MTK boot mode. */
++/*
++ * Neither the stock A12 kernel nor this tree implements get_boot_mode().
++ * The only user is the USB driver, which wants to know about off-mode
++ * charging; the bootloader passes androidboot.mode=charger for that.
++ */
+ int __weak hq_get_boot_mode(void)
+ {
+-	return get_boot_mode();
++	if (strstr(saved_command_line, "androidboot.mode=charger"))
++		return KERNEL_POWER_OFF_CHARGING_BOOT;
++	return NORMAL_BOOT;
++}
++
++/* No SCP RAM dump support in this tree's SCP driver: the SHUB skips it. */
++int __weak get_scp_dump_size(void)
++{
++	return 0;
++}
++
++/* CONFIG_SEC_DEBUG_TSP_LOG is not carried: no command history to report. */
++void __weak sec_debug_tsp_command_history(char *buf)
++{
++	if (buf)
++		buf[0] = '\0';
+ }
+-- 
+2.43.0
+

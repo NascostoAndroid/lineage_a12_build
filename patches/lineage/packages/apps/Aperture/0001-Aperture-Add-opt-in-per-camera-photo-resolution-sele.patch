@@ -1,0 +1,200 @@
+From 9448d4c35c51738419842e6691fc12a9903711f3 Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Mon, 21 Dec 2026 01:23:55 +0000
+Subject: [PATCH] Aperture: Add opt-in per-camera photo resolution selection
+
+Use standard Camera2 output sizes with device defaults and camera descriptions. Keep the existing zoom controls and provide exact JPEG selection through settings when enabled by a device overlay.
+
+Co-Authored-By: GPT-6 Codex <noreply@openai.com>
+Change-Id: I9e203462f8d7d1adaa279b09f9d1baedaf744d6c
+---
+ .../org/lineageos/aperture/CameraActivity.kt  | 17 +++++++--
+ .../lineageos/aperture/SettingsActivity.kt    | 36 +++++++++++++++++++
+ .../aperture/ui/LensSelectorLayout.kt         |  6 ++++
+ .../aperture/utils/OverlayConfiguration.kt    |  8 +++++
+ app/src/main/res/values-pt-rBR/strings.xml    |  4 +++
+ app/src/main/res/values/config.xml            |  4 +++
+ app/src/main/res/values/strings.xml           |  4 +++
+ 7 files changed, 77 insertions(+), 2 deletions(-)
+
+diff --git a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+index 1f5b090..4ef2b93 100644
+--- a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
++++ b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+@@ -56,6 +56,8 @@ import androidx.camera.core.ImageCaptureException
+ import androidx.camera.core.MirrorMode
+ import androidx.camera.core.resolutionselector.AspectRatioStrategy
+ import androidx.camera.core.resolutionselector.ResolutionSelector
++import androidx.camera.core.resolutionselector.ResolutionStrategy
++import android.util.Size
+ import androidx.camera.extensions.ExtensionMode
+ import androidx.camera.video.Quality
+ import androidx.camera.video.QualitySelector
+@@ -1491,7 +1493,7 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+             }
+ 
+             CameraMode.PHOTO -> {
+-                cameraController.imageCaptureResolutionSelector = ResolutionSelector.Builder()
++                val photoResolutionSelector = ResolutionSelector.Builder()
+                     .setAspectRatioStrategy(
+                         AspectRatioStrategy(
+                             photoAspectRatio, AspectRatioStrategy.FALLBACK_RULE_AUTO
+@@ -1504,7 +1506,18 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+                             ResolutionSelector.PREFER_CAPTURE_RATE_OVER_HIGHER_RESOLUTION
+                         }
+                     )
+-                    .build()
++                if (viewModel.overlayConfiguration.enablePhotoResolutionSelection) {
++                    val value = sharedPreferences.getString("photo_resolution_${camera.cameraId}",
++                        viewModel.overlayConfiguration.defaultPhotoResolutions[camera.cameraId])
++                    val dimensions = value?.split("x")?.mapNotNull { it.toIntOrNull() }
++                    if (dimensions?.size == 2 && dimensions.all { it > 0 }) {
++                        val size = Size(dimensions[0], dimensions[1])
++                        photoResolutionSelector
++                            .setResolutionStrategy(ResolutionStrategy(size, ResolutionStrategy.FALLBACK_RULE_NONE))
++                            .setResolutionFilter { sizes, _ -> sizes.filter { it == size } }
++                    }
++                }
++                cameraController.imageCaptureResolutionSelector = photoResolutionSelector.build()
+                 CameraController.IMAGE_CAPTURE
+             }
+ 
+diff --git a/app/src/main/java/org/lineageos/aperture/SettingsActivity.kt b/app/src/main/java/org/lineageos/aperture/SettingsActivity.kt
+index e26b992..8f1c797 100644
+--- a/app/src/main/java/org/lineageos/aperture/SettingsActivity.kt
++++ b/app/src/main/java/org/lineageos/aperture/SettingsActivity.kt
+@@ -5,6 +5,9 @@
+ 
+ package org.lineageos.aperture
+ 
++import android.graphics.ImageFormat
++import android.hardware.camera2.CameraManager
++import android.hardware.camera2.CameraCharacteristics
+ import android.hardware.input.InputManager
+ import android.os.Bundle
+ import android.util.Log
+@@ -37,6 +40,7 @@ import org.lineageos.aperture.ext.stringToGestureAction
+ import org.lineageos.aperture.models.HardwareKey
+ import org.lineageos.aperture.utils.CameraSoundsUtils
+ import org.lineageos.aperture.utils.PermissionsUtils
++import org.lineageos.aperture.utils.OverlayConfiguration
+ import kotlin.reflect.safeCast
+ 
+ class SettingsActivity : AppCompatActivity(R.layout.activity_settings) {
+@@ -200,6 +204,38 @@ class SettingsActivity : AppCompatActivity(R.layout.activity_settings) {
+             // Photo capture mode
+             photoCaptureMode.onPreferenceChangeListener = photoCaptureModePreferenceChangeListener
+             enableZsl.isEnabled = photoCaptureMode.value == "minimize_latency"
++
++            val config = OverlayConfiguration(requireContext())
++            if (config.enablePhotoResolutionSelection) {
++                val manager = requireContext().getSystemService(CameraManager::class.java)
++                val category = PreferenceCategory(requireContext()).apply {
++                    title = getString(R.string.photo_resolutions_title)
++                    isIconSpaceReserved = false
++                }
++                preferenceScreen.addPreference(category)
++                for (id in manager.cameraIdList) {
++                    if (config.cameraNames.isNotEmpty() && id !in config.cameraNames) continue
++                    val streams = manager.getCameraCharacteristics(id).get(
++                        CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP
++                    ) ?: continue
++                    val sizes = (streams.getOutputSizes(ImageFormat.JPEG).orEmpty().toList() +
++                        streams.getHighResolutionOutputSizes(ImageFormat.JPEG).orEmpty().toList())
++                        .distinct().sortedByDescending { it.width.toLong() * it.height }
++                    if (sizes.isEmpty()) continue
++                    category.addPreference(ListPreference(requireContext()).apply {
++                        key = "photo_resolution_$id"
++                        title = config.cameraNames[id] ?: getString(R.string.photo_resolution_camera, id)
++                        entries = (listOf(getString(R.string.photo_resolution_auto)) + sizes.map {
++                            getString(R.string.photo_resolution_value,
++                                it.width.toDouble() * it.height / 1000000.0, it.width, it.height)
++                        }).toTypedArray()
++                        entryValues = (listOf("auto") + sizes.map { it.toString() }).toTypedArray()
++                        setDefaultValue(config.defaultPhotoResolutions[id] ?: "auto")
++                        summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
++                        isIconSpaceReserved = false
++                    })
++                }
++            }
+         }
+     }
+ 
+diff --git a/app/src/main/java/org/lineageos/aperture/ui/LensSelectorLayout.kt b/app/src/main/java/org/lineageos/aperture/ui/LensSelectorLayout.kt
+index 243ca96..29f0570 100644
+--- a/app/src/main/java/org/lineageos/aperture/ui/LensSelectorLayout.kt
++++ b/app/src/main/java/org/lineageos/aperture/ui/LensSelectorLayout.kt
+@@ -172,6 +172,12 @@ class LensSelectorLayout @JvmOverloads constructor(
+         } else {
+             formattedZoomRatio
+         }
++        buttonToCamera[button]?.cameraId?.let {
++            cameraViewModel?.overlayConfiguration?.cameraNames?.get(it)?.let { name ->
++                button.contentDescription = name
++                button.tooltipText = name
++            }
++        }
+         button.rotation = screenRotation.compensationValue.toFloat()
+     }
+ 
+diff --git a/app/src/main/java/org/lineageos/aperture/utils/OverlayConfiguration.kt b/app/src/main/java/org/lineageos/aperture/utils/OverlayConfiguration.kt
+index 3ff4cf9..52f5e66 100644
+--- a/app/src/main/java/org/lineageos/aperture/utils/OverlayConfiguration.kt
++++ b/app/src/main/java/org/lineageos/aperture/utils/OverlayConfiguration.kt
+@@ -20,6 +20,14 @@ import kotlin.math.absoluteValue
+ class OverlayConfiguration(context: Context) {
+     private val resources = context.resources
+ 
++    val enablePhotoResolutionSelection = resources.getBoolean(
++        context, R.bool.config_enablePhotoResolutionSelection
++    )
++    val cameraNames = resources.getStringArray(context, R.array.config_cameraNames)
++        .toList().chunked(2).filter { it.size == 2 }.associate { it[0] to it[1] }
++    val defaultPhotoResolutions = resources.getStringArray(context, R.array.config_defaultPhotoResolutions)
++        .toList().chunked(2).filter { it.size == 2 }.associate { it[0] to it[1] }
++
+     /**
+      * @see R.bool.config_enableAuxCameras
+      */
+diff --git a/app/src/main/res/values-pt-rBR/strings.xml b/app/src/main/res/values-pt-rBR/strings.xml
+index 2f38c00..eea7ddf 100644
+--- a/app/src/main/res/values-pt-rBR/strings.xml
++++ b/app/src/main/res/values-pt-rBR/strings.xml
+@@ -178,4 +178,8 @@
+     <string name="video_mirror_mode_off">Desativado</string>
+     <string name="video_mirror_mode_on">Ativado</string>
+     <string name="video_mirror_mode_on_ffc_only">Somente câmera frontal</string>
++    <string name="photo_resolutions_title">Resolução das fotos</string>
++    <string name="photo_resolution_auto">Automática</string>
++    <string name="photo_resolution_camera">Câmera %1$s</string>
++    <string name="photo_resolution_value">%1$.1f MP · %2$d × %3$d</string>
+ </resources>
+diff --git a/app/src/main/res/values/config.xml b/app/src/main/res/values/config.xml
+index 39d9698..023e4de 100644
+--- a/app/src/main/res/values/config.xml
++++ b/app/src/main/res/values/config.xml
+@@ -84,4 +84,8 @@
+     <!-- Whether we should use high resolution output size or not.
+          See: StreamConfigurationMap.getHighResolutionOutputSizes() for more info. -->
+     <bool name="config_enableHighResolution">true</bool>
++    <!-- Device opt-in for choosing exact JPEG output sizes per camera. -->
++    <bool name="config_enablePhotoResolutionSelection">false</bool>
++    <string-array name="config_cameraNames" />
++    <string-array name="config_defaultPhotoResolutions" />
+ </resources>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 40e0b2f..6c95e12 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -245,4 +245,8 @@
+     <string name="video_mirror_mode_off">Off</string>
+     <string name="video_mirror_mode_on">On</string>
+     <string name="video_mirror_mode_on_ffc_only">Front facing camera only</string>
++    <string name="photo_resolutions_title">Photo resolution</string>
++    <string name="photo_resolution_auto">Automatic</string>
++    <string name="photo_resolution_camera">Camera %1$s</string>
++    <string name="photo_resolution_value">%1$.1f MP · %2$d × %3$d</string>
+ </resources>
+-- 
+2.43.0
+

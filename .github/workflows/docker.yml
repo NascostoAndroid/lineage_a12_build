@@ -1,0 +1,22 @@
+name: docker
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - docker/Dockerfile
+      - scripts/setup-build-host.sh
+      - .github/workflows/docker.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build-image:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build da imagem de build
+        run: docker build -f docker/Dockerfile -t a12-build .
+      - name: Ferramentas disponiveis na imagem
+        run: docker run --rm a12-build bash -c 'command -v repo; java -version 2>&1 | head -1; clang --version 2>/dev/null | head -1 || true; python --version'

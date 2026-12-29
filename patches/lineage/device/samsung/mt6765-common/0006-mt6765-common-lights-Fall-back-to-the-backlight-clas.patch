@@ -1,0 +1,53 @@
+From 95b27c5cc12ca964069ebacfc051341ab08299bc Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sun, 20 Dec 2026 13:46:03 -0300
+Subject: [PATCH] mt6765-common: lights: Fall back to the backlight class
+ device
+
+The Galaxy A12 panel driver (smcdsd) registers /sys/class/backlight/panel
+and no lcd-backlight LED.
+---
+ lights/Lights.cpp | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/lights/Lights.cpp b/lights/Lights.cpp
+index f977d09..a00dfb4 100644
+--- a/lights/Lights.cpp
++++ b/lights/Lights.cpp
+@@ -19,13 +19,22 @@
+ #include <android-base/properties.h>
+ 
+ #include <fstream>
++#include <unistd.h>
+ 
+ #define LCD_LED         "/sys/class/leds/lcd-backlight/"
++#define LCD_BACKLIGHT   "/sys/class/backlight/panel/"
+ 
+ #define BRIGHTNESS      "brightness"
+ #define MAX_BRIGHTNESS  "max_brightness"
+ 
+ namespace {
++/*
++ * Some panels (Samsung smcdsd, Galaxy A12) only expose a backlight class device.
++ */
++static std::string lcdPath() {
++    return access(LCD_LED BRIGHTNESS, F_OK) == 0 ? LCD_LED : LCD_BACKLIGHT;
++}
++
+ /*
+  * Write value to path and close file.
+  */
+@@ -94,8 +103,8 @@ static inline uint32_t getScaledBrightness(const HwLightState& state, uint32_t m
+ }
+ 
+ static void handleBacklight(const HwLightState& state) {
+-    uint32_t brightness = getScaledBrightness(state, getMaxBrightness(LCD_LED MAX_BRIGHTNESS));
+-    set(LCD_LED BRIGHTNESS, brightness);
++    uint32_t brightness = getScaledBrightness(state, getMaxBrightness(lcdPath() + MAX_BRIGHTNESS));
++    set(lcdPath() + BRIGHTNESS, brightness);
+ }
+ 
+ /* Keep sorted in the order of importance. */
+-- 
+2.43.0
+

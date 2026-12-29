@@ -1,0 +1,47 @@
+From 0befb4b5028e53bfc60bdce298487d4b0b4b3eab Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sat, 19 Dec 2026 14:03:03 -0300
+Subject: [PATCH] mt6765-common: Verify system partitions with the main vbmeta
+
+The Galaxy A12 has no vbmeta_system partition (see its PIT): first stage
+mount failed looking for it and init rebooted to the bootloader. Like the
+stock A12 fstab, chain system and system_ext from vbmeta, and stop
+writing vbmeta_system.img from the OTA package.
+---
+ releasetools.py          | 1 -
+ rootdir/etc/fstab.mt6765 | 5 ++---
+ 2 files changed, 2 insertions(+), 4 deletions(-)
+
+diff --git a/releasetools.py b/releasetools.py
+index 6b91a57..aa266ff 100644
+--- a/releasetools.py
++++ b/releasetools.py
+@@ -38,5 +38,4 @@ def OTA_InstallEnd(info):
+   # effect on boot paths where WP is not armed - first installs from stock
+   # still need a download mode vbmeta flash
+   AddImage(info, "vbmeta.img", "/dev/block/by-name/vbmeta")
+-  AddImage(info, "vbmeta_system.img", "/dev/block/by-name/vbmeta_system")
+   return
+diff --git a/rootdir/etc/fstab.mt6765 b/rootdir/etc/fstab.mt6765
+index 831ba16..0f6c98c 100644
+--- a/rootdir/etc/fstab.mt6765
++++ b/rootdir/etc/fstab.mt6765
+@@ -1,5 +1,5 @@
+-system /system ext4 ro wait,avb=vbmeta_system,logical,first_stage_mount,avb_keys=/avb/q-gsi.avbpubkey:/avb/r-gsi.avbpubkey:/avb/s-gsi.avbpubkey
+-system_ext /system_ext ext4 ro wait,avb=vbmeta_system,logical,first_stage_mount,avb_keys=/avb/q-gsi.avbpubkey:/avb/r-gsi.avbpubkey:/avb/s-gsi.avbpubkey
++system /system ext4 ro wait,avb=vbmeta,logical,first_stage_mount,avb_keys=/avb/q-gsi.avbpubkey:/avb/r-gsi.avbpubkey:/avb/s-gsi.avbpubkey
++system_ext /system_ext ext4 ro wait,avb=vbmeta,logical,first_stage_mount,avb_keys=/avb/q-gsi.avbpubkey:/avb/r-gsi.avbpubkey:/avb/s-gsi.avbpubkey
+ vendor /vendor ext4 ro wait,avb,logical,first_stage_mount
+ product /product ext4 ro wait,avb,logical,first_stage_mount
+ odm /odm ext4 ro wait,avb,logical,first_stage_mount
+@@ -24,7 +24,6 @@ odm /odm ext4 ro wait,avb,logical,first_stage_mount
+ /dev/block/platform/bootdevice/by-name/boot /boot emmc defaults first_stage_mount,nofail
+ /dev/block/platform/bootdevice/by-name/recovery /recovery emmc defaults first_stage_mount,nofail
+ /dev/block/platform/bootdevice/by-name/vbmeta_vendor /vbmeta_vendor emmc defaults first_stage_mount,nofail
+-/dev/block/platform/bootdevice/by-name/vbmeta_system /vbmeta_system emmc defaults first_stage_mount,nofail,avb=vbmeta
+ /dev/block/platform/bootdevice/by-name/logo /logo emmc defaults defaults
+ /dev/block/platform/bootdevice/by-name/expdb /expdb emmc defaults defaults
+ /dev/block/platform/bootdevice/by-name/seccfg /seccfg emmc defaults defaults
+-- 
+2.43.0
+

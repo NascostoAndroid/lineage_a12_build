@@ -1,0 +1,48 @@
+From d4d047bd6cba1ec438844ff38dd1c97f0016b3f0 Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sun, 20 Dec 2026 10:59:14 -0300
+Subject: [PATCH 28/40] input: touch drivers ignore sysinput from the device
+ tree
+
+The bootloader only accepts the signed stock dtbo, which sets
+enable_sysinput_enabled again. LineageOS never writes the One UI node
+/sys/class/sec/tsp/enabled, so the drivers always follow fb_notifier.
+---
+ drivers/input/touchscreen/ili9881x/ili9881x_init.c  | 2 +-
+ drivers/input/touchscreen/novatek/nt36525/nt36xxx.c | 7 ++++++-
+ 2 files changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/input/touchscreen/ili9881x/ili9881x_init.c b/drivers/input/touchscreen/ili9881x/ili9881x_init.c
+index ea55a7e88..4a18067fc 100755
+--- a/drivers/input/touchscreen/ili9881x/ili9881x_init.c
++++ b/drivers/input/touchscreen/ili9881x/ili9881x_init.c
+@@ -740,7 +740,7 @@ static int parse_dt(void)
+ 		__func__, ilits->area_indicator, ilits->area_navigation, ilits->area_edge);
+ 
+ 	ilits->enable_settings_aot = of_property_read_bool(np, "iliteck,enable_settings_aot");
+-	ilits->enable_sysinput_enabled = of_property_read_bool(np, "iliteck,enable_sysinput_enabled");
++	ilits->enable_sysinput_enabled = false;	/* ver nvt_parse_dt: LineageOS nao usa o sysinput */
+ 	ilits->support_ear_detect = of_property_read_bool(np, "iliteck,support_ear_detect_mode");
+ 	ilits->prox_lp_scan_enabled = of_property_read_bool(np, "iliteck,prox_lp_scan_enabled");
+ 	ilits->support_spay_gesture_mode = of_property_read_bool(np, "iliteck,support_spay_gesture_mode");
+diff --git a/drivers/input/touchscreen/novatek/nt36525/nt36xxx.c b/drivers/input/touchscreen/novatek/nt36525/nt36xxx.c
+index 9c8a874dd..6dd4d7d30 100755
+--- a/drivers/input/touchscreen/novatek/nt36525/nt36xxx.c
++++ b/drivers/input/touchscreen/novatek/nt36525/nt36xxx.c
+@@ -1341,7 +1341,12 @@ static int nvt_parse_dt(struct device *dev)
+ 	input_info(true, dev, "%s: AOT mode %s\n",
+ 				__func__, platdata->enable_settings_aot ? "ON" : "OFF");
+ 
+-	platdata->enable_sysinput_enabled = of_property_read_bool(np, "novatek,enable_sysinput_enabled");
++	/*
++	 * Sysinput: o One UI liga e desliga o toque por /sys/class/sec/tsp/enabled. O LineageOS nao
++	 * escreve ali, entao o driver segue o fb_notifier. Ignora a propriedade porque o dtbo de
++	 * fabrica (assinado, o unico que o bootloader aceita) a coloca de volta.
++	 */
++	platdata->enable_sysinput_enabled = false;
+ 	input_info(true, dev, "%s: Sysinput enabled %s\n",
+ 				__func__, platdata->enable_sysinput_enabled ? "ON" : "OFF");
+ 
+-- 
+2.43.0
+

@@ -1,0 +1,36 @@
+From f348142e6500fcd7fafac6c9323c359026229d00 Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Sat, 19 Dec 2026 14:55:56 -0300
+Subject: [PATCH] bpf: arraymap: Drop broken bounds check in
+ array_map_update_elem
+
+The vendor check compares against sizeof(array->value), which is a
+zero-length flexible array, so every update to an index other than 0 of
+a BPF_MAP_TYPE_ARRAY returned -EINVAL. The index is already validated
+against max_entries above.
+
+Android 15's netbpfload tests exactly this ("Critical kernel bug -
+failure to write into index 1 of 2 element bpf map array") and the
+boot aborts with 'bpfloader-failed'.
+---
+ kernel/bpf/arraymap.c | 4 ----
+ 1 file changed, 4 deletions(-)
+
+diff --git a/kernel/bpf/arraymap.c b/kernel/bpf/arraymap.c
+index 19a2872ff..fbbd52c66 100644
+--- a/kernel/bpf/arraymap.c
++++ b/kernel/bpf/arraymap.c
+@@ -270,10 +270,6 @@ static int array_map_update_elem(struct bpf_map *map, void *key, void *value,
+ 		memcpy(this_cpu_ptr(array->pptrs[index & array->index_mask]),
+ 		       value, map->value_size);
+ 	else {
+-		if (unlikely(sizeof(array->value) <
+-			array->elem_size * (index & array->index_mask)))
+-			return -EINVAL;
+-
+ 		memcpy(array->value +
+ 		       array->elem_size * (index & array->index_mask),
+ 		       value, map->value_size);
+-- 
+2.43.0
+

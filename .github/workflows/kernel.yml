@@ -1,0 +1,62 @@
+name: kernel
+
+# Compila um kernel listado em manifests/sources.tsv com o mesmo toolchain da Samsung (clang r383902 + LLD).
+# Gera Image.gz, .config e log como artefatos. Nada e gravado em aparelho.
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "grupo/nome em manifests/sources.tsv"
+        required: true
+        default: samsung-a12/kernel-physwizz-A125M
+      defconfig:
+        description: "defconfig"
+        required: true
+        default: a12_defconfig
+  push:
+    paths:
+      - scripts/build-kernel.sh
+      - patches/**
+      - .github/workflows/kernel.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      A12_WORK: ${{ github.workspace }}/work
+      SOURCE: ${{ inputs.source || 'samsung-a12/kernel-physwizz-A125M' }}
+      DEFCONFIG: ${{ inputs.defconfig || 'a12_defconfig' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dependencias de build
+        run: sudo scripts/setup-build-host.sh
+
+      - name: Cache do clang r383902
+        uses: actions/cache@v4
+        with:
+          path: work/toolchains/clang-r383902
+          key: clang-r383902-1651944c99b1
+
+      - name: Fonte fixada
+        run: ONLY="$SOURCE" scripts/fetch-sources.sh
+
+      - name: Compilar
+        run: |
+          export OUT="$A12_WORK/out/kernel"
+          scripts/build-kernel.sh "$A12_WORK/sources/$SOURCE" "$DEFCONFIG"
+          strings "$OUT/arch/arm64/boot/Image" | grep -m1 "Linux version" | tee "$OUT/version.txt"
+
+      - name: Artefatos
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-${{ github.run_number }}
+          path: |
+            work/out/kernel/arch/arm64/boot/Image.gz
+            work/out/kernel/.config
+            work/out/kernel/version.txt
+            work/out/kernel/build.log
+          retention-days: 14

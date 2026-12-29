@@ -1,0 +1,34 @@
+From f544a8a00d50cfdf41332d868f1505e2035a4ec2 Mon Sep 17 00:00:00 2001
+From: GalaxyA12-LineageOS <a12-build@localhost>
+Date: Mon, 21 Dec 2026 01:12:15 +0000
+Subject: [PATCH] mt6765-common: Preserve the installed A12 DTBO in OTA updates
+
+Camera board changes are carried by the base DTB in boot. Keep the working device overlay and its signatures untouched on A12; retain the existing Tab update path.
+
+Co-Authored-By: GPT-6 Codex <noreply@openai.com>
+---
+ releasetools.py | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/releasetools.py b/releasetools.py
+index aa266ff..0aeb8df 100644
+--- a/releasetools.py
++++ b/releasetools.py
+@@ -33,7 +33,13 @@ def AddImage(info, basename, dest):
+   info.script.AppendExtra('package_extract_file("%s", "%s");' % (name, dest))
+ 
+ def OTA_InstallEnd(info):
+-  AddImage(info, "dtbo.img", "/dev/block/by-name/dtbo")
++  info_dict = getattr(info, "info_dict", None) or info.target_info_dict
++  if common.BuildInfo(info_dict).device == "a12":
++    # A12 camera changes live in the base DTB inside boot. Retain the working
++    # board overlay already installed on the phone, including its original signatures.
++    info.script.Print("Preserving the installed Galaxy A12 DTBO.")
++  else:
++    AddImage(info, "dtbo.img", "/dev/block/by-name/dtbo")
+   # vbmeta is eMMC power-on write-protected in recovery; the write only takes
+   # effect on boot paths where WP is not armed - first installs from stock
+   # still need a download mode vbmeta flash
+-- 
+2.43.0
+
